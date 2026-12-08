@@ -124,6 +124,7 @@ func ApplyMigrations() error {
 		&models.UserBankAccount{},
 		&models.Bank{},
 		&models.Dispute{},
+		&models.DisputeComment{},
 		&models.UserFeedPreferences{},
 		&models.JobReport{},
 		&models.Notification{},

@@ -406,6 +406,19 @@ func (s *Service) NotifyDisputeResolved(ctx context.Context, recipientUserID, co
 	)
 }
 
+// NotifyDisputeEvidence tells a party the other side added evidence to their dispute.
+func (s *Service) NotifyDisputeEvidence(ctx context.Context, recipientUserID, contractTitle, disputeID, contractID string) error {
+	return s.notifyUser(
+		ctx,
+		recipientUserID,
+		"New Dispute Evidence",
+		"New evidence was added to the dispute on contract: "+contractTitle,
+		"dispute_evidence",
+		"/dispute",
+		map[string]string{"dispute_id": disputeID, "contract_id": contractID},
+	)
+}
+
 func haversineKM(lat1, lon1, lat2, lon2 float64) float64 {
 	const earthRadiusKM = 6371.0
 	dLat := (lat2 - lat1) * math.Pi / 180.0

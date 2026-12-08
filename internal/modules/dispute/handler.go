@@ -6,6 +6,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"strconv"
+	"strings"
 
 	paymentsv3 "tasksy/internal/modules/payments-v3"
 	"tasksy/models"
@@ -96,6 +97,97 @@ func (h *Handler) GetDispute(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": dispute})
+}
+
+// AddComment: POST /api/v1/disputes/:id/comments
+// multipart or form fields: text (optional if a file is sent), file (one image or video).
+func (h *Handler) AddComment(c *gin.Context) {
+	user := c.MustGet("user").(models.User)
+
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxCommentUploadMem)
+
+	// Parse the multipart body first: c.PostForm would parse it too, but swallow
+	// the error that says the body was too big.
+	var text string
+	var file *multipart.FileHeader
+	if strings.HasPrefix(c.GetHeader("Content-Type"), "multipart/") {
+		if form, err := c.MultipartForm(); err != nil {
+			var tooBig *http.MaxBytesError
+			if errors.As(err, &tooBig) {
+				c.JSON(http.StatusRequestEntityTooLarge, gin.H{"message": "error", "error": ErrMediaTooLarge.Error()})
+			} else {
+				c.JSON(http.StatusBadRequest, gin.H{"message": "error", "error": "invalid multipart body"})
+			}
+			return
+		} else if form != nil {
+			if files := form.File["file"]; len(files) > 1 {
+				c.JSON(http.StatusBadRequest, gin.H{"message": "error", "error": "send one file per comment"})
+				return
+			} else if len(files) == 1 {
+				file = files[0]
+			}
+		}
+		text = c.PostForm("text")
+	} else if strings.HasPrefix(c.GetHeader("Content-Type"), "application/json") {
+		var body struct {
+			Text string `json:"text"`
+		}
+		if err := c.ShouldBindJSON(&body); err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "error", "error": "invalid body"})
+			return
+		}
+		text = body.Text
+	} else {
+		text = c.PostForm("text") // application/x-www-form-urlencoded
+	}
+
+	comment, err := h.service.AddComment(c.Param("id"), user.ID, text, file)
+	if err != nil {
+		c.JSON(commentErrorStatus(err), gin.H{"message": "error", "error": commentErrorMessage(err)})
+		return
+	}
+	c.JSON(http.StatusCreated, gin.H{"message": "success", "data": comment})
+}
+
+// DeleteComment: DELETE /api/v1/disputes/:id/comments/:comment_id
+func (h *Handler) DeleteComment(c *gin.Context) {
+	user := c.MustGet("user").(models.User)
+
+	if err := h.service.DeleteComment(c.Param("id"), c.Param("comment_id"), user.ID); err != nil {
+		c.JSON(commentErrorStatus(err), gin.H{"message": "error", "error": commentErrorMessage(err)})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "success"})
+}
+
+func commentErrorStatus(err error) int {
+	switch {
+	case errors.Is(err, ErrDisputeNotFound), errors.Is(err, ErrCommentNotFound):
+		return http.StatusNotFound
+	case errors.Is(err, ErrAccessDenied), errors.Is(err, ErrNotCommentAuthor):
+		return http.StatusForbidden
+	case errors.Is(err, ErrDisputeClosed):
+		return http.StatusConflict
+	case errors.Is(err, ErrMediaTooLarge):
+		return http.StatusRequestEntityTooLarge
+	case errors.Is(err, ErrUnsupportedMedia):
+		return http.StatusUnsupportedMediaType
+	case errors.Is(err, ErrTooManyComments):
+		return http.StatusTooManyRequests
+	case errors.Is(err, ErrUploadFailed):
+		return http.StatusBadGateway
+	case errors.Is(err, ErrEmptyComment), errors.Is(err, ErrCommentTooLong):
+		return http.StatusBadRequest
+	}
+	return http.StatusInternalServerError
+}
+
+// commentErrorMessage keeps database errors out of responses.
+func commentErrorMessage(err error) string {
+	if commentErrorStatus(err) == http.StatusInternalServerError {
+		return "something went wrong"
+	}
+	return err.Error()
 }
 
 func (h *Handler) AdminGetDispute(c *gin.Context) {

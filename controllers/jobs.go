@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"tasksy/db"
+	"tasksy/internal/modules/dispute"
 	paymentsv3 "tasksy/internal/modules/payments-v3"
 	"tasksy/lib"
 	"tasksy/models"
@@ -1078,6 +1079,21 @@ func GetContracts(c *gin.Context) {
 		models.Contract           // Embed the original contract fields
 		ReviewedByClient     bool `json:"reviewed_by_client"`
 		ReviewedByFreelancer bool `json:"reviewed_by_freelancer"`
+		// Set only while the contract is disputed.
+		DisputeID string           `json:"dispute_id,omitempty"`
+		Dispute   *dispute.Summary `json:"dispute,omitempty"`
+	}
+
+	var disputedIDs []string
+	for _, ct := range contracts {
+		if ct.Status == models.ContractStatusDisputed {
+			disputedIDs = append(disputedIDs, ct.ID)
+		}
+	}
+	disputes, err := dispute.OpenSummaries(dbConn, disputedIDs)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "Failed to fetch disputes", "error": err.Error()})
+		return
 	}
 
 	// Initialize the result slice
@@ -1099,11 +1115,16 @@ func GetContracts(c *gin.Context) {
 		}
 
 		// Add to the response list
-		responseList = append(responseList, ContractResponse{
+		item := ContractResponse{
 			Contract:             contract,
 			ReviewedByClient:     rByClient,
 			ReviewedByFreelancer: rByFreelancer,
-		})
+		}
+		if d, ok := disputes[contract.ID]; ok {
+			d := d
+			item.DisputeID, item.Dispute = d.ID, &d
+		}
+		responseList = append(responseList, item)
 	}
 
 	// 8. Return the processed list

@@ -221,8 +221,38 @@ type Dispute struct {
 	PayoutAction string     `gorm:"type:varchar(30)" json:"payout_action,omitempty"`
 	// The files table is shared across entity types, so there is no FK constraint.
 	Attachments []File `gorm:"foreignKey:EntityID;references:ID" json:"attachments,omitempty"`
+	// Evidence added by the two parties while the dispute is open, oldest first.
+	Comments []DisputeComment `gorm:"foreignKey:DisputeID;constraint:OnDelete:CASCADE" json:"comments"`
 }
 
 func (Dispute) TableName() string {
 	return "disputes"
+}
+
+const (
+	DisputeCommentText  = "text"
+	DisputeCommentImage = "image"
+	DisputeCommentVideo = "video"
+)
+
+// DisputeComment is one piece of evidence on a dispute: text, an image or a
+// video (the media may carry a text caption).
+type DisputeComment struct {
+	BaseModel
+	DisputeID string `gorm:"not null;index" json:"dispute_id"`
+	UserID    string `gorm:"not null;index" json:"user_id"`
+	User      User   `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE" json:"-"`
+	// Role is the author's side of the contract: client or freelancer.
+	Role      string `gorm:"type:varchar(20);not null" json:"role"`
+	Type      string `gorm:"type:varchar(10);not null" json:"type"`
+	Text      string `gorm:"type:text" json:"text"`
+	URL       string `json:"url,omitempty"`
+	FileName  string `json:"file_name,omitempty"`
+	FileSize  int64  `json:"file_size,omitempty"`
+	MediaType string `json:"media_type,omitempty"`
+	ObjectKey string `json:"-"`
+}
+
+func (DisputeComment) TableName() string {
+	return "dispute_comments"
 }

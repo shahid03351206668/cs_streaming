@@ -212,6 +212,8 @@ func MakeRouter(db *gorm.DB, appConfig *config.Config, fcmClient *fcm.FCMClient,
 		disputeRoutes.POST("", disputeHandler.CreateDispute)
 		disputeRoutes.GET("", disputeHandler.ListMyDisputes)
 		disputeRoutes.GET("/:id", disputeHandler.GetDispute)
+		disputeRoutes.POST("/:id/comments", disputeHandler.AddComment)
+		disputeRoutes.DELETE("/:id/comments/:comment_id", disputeHandler.DeleteComment)
 	}
 
 	disputeAdmin := router.Group("/api/v1/admin/disputes", middleware.AdminOnly()...)

@@ -73,6 +73,15 @@ func (s *Service) HardDeleteAccount(userID string) error {
 					Where("resolved_by_id = ?", userID).
 					Update("resolved_by_id", nil).Error
 			},
+			// No DB foreign keys, so dispute comments go first, by hand: the user's own
+			// and every comment on a dispute that is about to be deleted.
+			func() error {
+				return tx.Unscoped().
+					Where("user_id = ? OR dispute_id IN (?)", userID,
+						tx.Unscoped().Model(&models.Dispute{}).Select("id").
+							Where("filed_by_id = ? OR contract_id IN ?", userID, orNilList(contractIDs))).
+					Delete(&models.DisputeComment{}).Error
+			},
 			func() error {
 				return tx.Unscoped().
 					Where("filed_by_id = ? OR contract_id IN ?", userID, orNilList(contractIDs)).

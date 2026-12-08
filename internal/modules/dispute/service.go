@@ -61,6 +61,7 @@ type DisputeVal struct {
 	ResolvedBy  *UserProfileObject `json:"resolved_by,omitempty"`
 	Contract    ContractObject     `json:"contract"`
 	Attachments []models.File      `json:"attachments"`
+	Comments    []CommentVal       `json:"comments"`
 }
 
 func toDisputeVal(d models.Dispute) DisputeVal {
@@ -113,6 +114,7 @@ func toDisputeVal(d models.Dispute) DisputeVal {
 		FiledBy:     filer,
 		Contract:    contract,
 		Attachments: attachments,
+		Comments:    toCommentVals(d.Comments),
 	}
 
 	if d.ResolvedBy != nil {
@@ -233,6 +235,7 @@ func (s *Service) CreateDispute(
 		Preload("Contract.JobPost").
 		Preload("Contract.JobPost.Category").
 		Preload("Attachments", "entity_type = ?", entityType).
+		Preload("Comments", preloadComments).
 		First(&dispute, "id = ?", dispute.ID)
 
 	go func() {
@@ -284,6 +287,7 @@ func (s *Service) ListMyDisputes(userID string, page, limit int, status string) 
 		Preload("Contract.JobPost").
 		Preload("Contract.JobPost.Category").
 		Preload("Attachments", "entity_type = ?", entityType).
+		Preload("Comments", preloadComments).
 		Order("disputes.created_at DESC").
 		Limit(limit).
 		Offset(offset).
@@ -307,6 +311,7 @@ func (s *Service) GetDispute(id, userID string) (*DisputeVal, error) {
 		Preload("Contract.JobPost.Category").
 		Preload("ResolvedBy").
 		Preload("Attachments", "entity_type = ?", entityType).
+		Preload("Comments", preloadComments).
 		First(&dispute, "id = ?", id).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -331,6 +336,7 @@ func (s *Service) AdminGetDispute(id string) (*models.Dispute, error) {
 		Preload("Contract").
 		Preload("ResolvedBy").
 		Preload("Attachments", "entity_type = ?", entityType).
+		Preload("Comments", preloadComments).
 		First(&dispute, "id = ?", id).Error
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -369,6 +375,7 @@ func (s *Service) AdminListDisputes(page, limit int, status, contractID string) 
 		Preload("Contract").
 		Preload("ResolvedBy").
 		Preload("Attachments", "entity_type = ?", entityType).
+		Preload("Comments", preloadComments).
 		Order("created_at DESC").
 		Limit(limit).
 		Offset(offset).
@@ -445,6 +452,7 @@ func (s *Service) resolve(id, resolvedByID, resolution, outcome string, refundFe
 		Preload("Contract").
 		Preload("ResolvedBy").
 		Preload("Attachments", "entity_type = ?", entityType).
+		Preload("Comments", preloadComments).
 		First(&dispute, "id = ?", id)
 
 	go func() {
