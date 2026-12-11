@@ -187,7 +187,7 @@ func (s *Service) AddComment(disputeID, userID, text string, file *multipart.Fil
 			return nil, ErrUploadFailed
 		}
 		name := filepath.Base(file.Filename)
-		url, key, err := s.s3Client.UploadFile(io.LimitReader(f, limit+1), name, contentType, "", "")
+		url, key, err := s.s3Client.UploadFile(f, name, contentType, "", "") // f is seekable: S3 needs the length up front
 		if err != nil {
 			logger.Log.Warn("dispute comment upload failed", zap.String("dispute_id", disputeID), zap.Error(err))
 			return nil, ErrUploadFailed

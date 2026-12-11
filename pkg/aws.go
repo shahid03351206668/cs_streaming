@@ -2,6 +2,7 @@ package aws_services
 
 import (
 	// "container/ring"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -51,6 +52,19 @@ func NewS3Client(appConfig *config.Config) *S3Client {
 	return &S3Client{client: client, appConfig: appConfig}
 }
 
+// seekable returns a body S3 can size up front. A plain stream (io.LimitReader,
+// a pipe) is sent chunked, and S3 refuses that with 411 MissingContentLength.
+func seekable(r io.Reader) (io.Reader, error) {
+	if _, ok := r.(io.Seeker); ok {
+		return r, nil
+	}
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return nil, err
+	}
+	return bytes.NewReader(b), nil
+}
+
 func (c *S3Client) UploadFile(file io.Reader, filename, contentType, region, bucketName string) (string, string, error) {
 	if logger.Log == nil {
 		logger.InitLogger()
@@ -84,10 +98,15 @@ func (c *S3Client) UploadFile(file io.Reader, filename, contentType, region, buc
 	keyString := fmt.Sprintf("%s/%d_%s", folder, time.Now().UnixNano(), filename)
 	ObjectKey := aws.String(keyString)
 
-	_, err := c.client.PutObject(context.TODO(), &s3.PutObjectInput{
+	body, err := seekable(file)
+	if err != nil {
+		return "", "", err
+	}
+
+	_, err = c.client.PutObject(context.TODO(), &s3.PutObjectInput{
 		Bucket:      aws.String(targetBucket),
 		Key:         ObjectKey,
-		Body:        file,
+		Body:        body,
 		ContentType: aws.String(contentType),
 		ACL:         types.ObjectCannedACLPublicRead, // <--- ADD THIS LINE
 	})
@@ -111,10 +130,14 @@ func (c *S3Client) UploadFileToBucket(file io.Reader, filename, contentType, buc
 	fileName := strings.ReplaceAll(filename, " ", "_")
 	key := fmt.Sprintf("files/%d_%s", time.Now().UnixNano(), fileName)
 
-	_, err := c.client.PutObject(context.TODO(), &s3.PutObjectInput{
+	body, err := seekable(file)
+	if err != nil {
+		return "", "", err
+	}
+	_, err = c.client.PutObject(context.TODO(), &s3.PutObjectInput{
 		Bucket:      aws.String(bucketName),
 		Key:         aws.String(key),
-		Body:        file,
+		Body:        body,
 		ContentType: aws.String(contentType),
 		ACL:         types.ObjectCannedACLPublicRead,
 	})
