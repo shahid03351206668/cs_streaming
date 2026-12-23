@@ -359,5 +359,7 @@ func MakeRouter(db *gorm.DB, appConfig *config.Config, fcmClient *fcm.FCMClient,
 		chatProtected.POST("/:id/message", chatHandler.SendMessage)
 	}
 
+	startAutoRelease(db, appConfig, emailService)
+
 	return router
 }

@@ -186,7 +186,7 @@ func respondRelease(c *gin.Context, released int, err error) {
 		case errors.Is(err, ErrNotContractParty):
 			status = http.StatusForbidden
 		case errors.Is(err, ErrContractDisputed), errors.Is(err, ErrContractNotCompleted), errors.Is(err, ErrNothingToRelease),
-			errors.Is(err, ErrChargebackOpen):
+			errors.Is(err, ErrChargebackOpen), errors.Is(err, ErrReleaseNotDue), errors.Is(err, ErrDisputeManualOnly):
 			status = http.StatusConflict
 		}
 		c.JSON(status, gin.H{"message": "error", "error": err.Error(), "released": released})

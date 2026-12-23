@@ -921,21 +921,20 @@ func CompleteContract(c *gin.Context) {
 		return
 	}
 
-	// A failed release doesn't undo completion; escrow stays held and can be retried via the release endpoint.
+	// Funds are no longer released here. Once both sides have completed they stay in escrow for the release
+	// period (48h by default) and the background auto-release job pays the freelancer when it has passed.
 	paymentRelease := gin.H{"status": "not_applicable"}
-	fundsReleased := false
 	if contract.ClientCompleted && contract.FreelancerCompleted {
-		released, err := paymentsv3.NewService(dbConn).ReleaseContractFunds(contract.ID)
+		held, err := paymentsv3.NewService(dbConn).HasHeldEscrow(contract.ID)
 		switch {
-		case err == nil:
-			fundsReleased = released > 0
-			paymentRelease = gin.H{"status": "released", "released": released}
-		case errors.Is(err, paymentsv3.ErrNothingToRelease):
-			paymentRelease = gin.H{"status": "no_payment_held"}
-		default:
-			logger.Log.Error("auto-release failed on contract completion",
+		case err != nil:
+			logger.Log.Error("could not check held escrow on contract completion",
 				zap.String("contract_id", contract.ID), zap.Error(err))
-			paymentRelease = gin.H{"status": "failed", "error": err.Error()}
+			paymentRelease = gin.H{"status": "scheduled"}
+		case held:
+			paymentRelease = gin.H{"status": "scheduled"}
+		default:
+			paymentRelease = gin.H{"status": "no_payment_held"}
 		}
 	}
 
@@ -980,12 +979,6 @@ func CompleteContract(c *gin.Context) {
 					"job_title":   jobTitle,
 					"client_name": client.FirstName + " " + client.LastName,
 				})
-				if fundsReleased {
-					_ = emailService.SendTemplatedEmail("payment_released", freelancer.Email, map[string]string{
-						"first_name": freelancer.FirstName,
-						"job_title":  jobTitle,
-					})
-				}
 			}
 		}
 	}(contract, user.ID)
