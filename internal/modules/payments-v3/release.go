@@ -3,6 +3,9 @@ package paymentsv3
 import (
 	"errors"
 	"fmt"
+	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"tasksy/models"
@@ -27,7 +30,35 @@ var (
 	ErrContractClosed       = errors.New("payment cannot be released for a cancelled or terminated contract")
 	ErrNothingToRelease     = errors.New("no held payment to release for this contract")
 	ErrNotContractParty     = errors.New("you are not a party to this contract")
+	// Auto-release never touches a contract that has had a dispute; those payments are settled by hand.
+	ErrDisputeManualOnly = errors.New("this contract had a dispute; its payment is settled manually and is not released automatically")
+	ErrReleaseNotDue     = errors.New("payment is held until the release period after completion has passed")
 )
+
+const defaultReleaseDelay = 48 * time.Hour
+
+// ReleaseDelay is how long funds stay in escrow after both sides complete.
+// RELEASE_DELAY_HOURS overrides the 48h default (fractions allowed, e.g. 0.02 for testing).
+func ReleaseDelay() time.Duration {
+	if v := strings.TrimSpace(os.Getenv("RELEASE_DELAY_HOURS")); v != "" {
+		if h, err := strconv.ParseFloat(v, 64); err == nil && h >= 0 {
+			return time.Duration(h * float64(time.Hour))
+		}
+	}
+	return defaultReleaseDelay
+}
+
+// releaseDue reports whether the post-completion hold has elapsed. The hold starts at CompletedAt,
+// which is set only once both sides have completed.
+func releaseDue(contract *models.Contract, now time.Time, delay time.Duration) error {
+	if contract.CompletedAt == nil {
+		return ErrReleaseNotDue
+	}
+	if now.Before(contract.CompletedAt.Add(delay)) {
+		return ErrReleaseNotDue
+	}
+	return nil
+}
 
 // Checks completion flags, not contract.status, because dispute resolution can reset status to "active".
 func (s *Service) ReleaseContractFunds(contractID string) (int, error) {
@@ -80,10 +111,67 @@ func (s *Service) checkReleasable(contract *models.Contract, requireCompletion b
 		return ErrContractDisputed
 	}
 
-	if requireCompletion && (!contract.ClientCompleted || !contract.FreelancerCompleted) {
+	if !requireCompletion {
+		return nil
+	}
+
+	if !contract.ClientCompleted || !contract.FreelancerCompleted {
 		return ErrContractNotCompleted
 	}
-	return nil
+
+	var anyDispute int64
+	if err := s.db.Model(&models.Dispute{}).Where("contract_id = ?", contract.ID).Count(&anyDispute).Error; err != nil {
+		return err
+	}
+	if anyDispute > 0 {
+		return ErrDisputeManualOnly
+	}
+
+	return releaseDue(contract, time.Now(), ReleaseDelay())
+}
+
+// HasHeldEscrow tells the completion handler whether a payment is waiting to be released later.
+func (s *Service) HasHeldEscrow(contractID string) (bool, error) {
+	var n int64
+	err := s.db.Model(&models.EscrowTransactionV3{}).
+		Where("contract_id = ? AND status = ?", contractID, escrowHeld).Count(&n).Error
+	return n > 0, err
+}
+
+// ReleaseDue releases every held escrow whose hold has elapsed and returns the contracts it paid out.
+// It is safe to run repeatedly and from several processes: each escrow is claimed with a conditional update,
+// and contracts that are disputed, had a dispute, or are not yet due are skipped by ReleaseContractFunds itself.
+func (s *Service) ReleaseDue(now time.Time) ([]string, error) {
+	cutoff := now.Add(-ReleaseDelay())
+	dueContracts := s.db.Model(&models.Contract{}).Select("id").
+		Where("client_completed = ? AND freelancer_completed = ? AND completed_at IS NOT NULL AND completed_at <= ?", true, true, cutoff)
+
+	var contractIDs []string
+	if err := s.db.Model(&models.EscrowTransactionV3{}).
+		Where("status = ? AND contract_id IN (?)", escrowHeld, dueContracts).
+		Distinct().Pluck("contract_id", &contractIDs).Error; err != nil {
+		return nil, err
+	}
+
+	var released []string
+	var firstErr error
+	for _, id := range contractIDs {
+		n, err := s.ReleaseContractFunds(id)
+		switch {
+		case err == nil && n > 0:
+			released = append(released, id)
+		case err == nil,
+			errors.Is(err, ErrReleaseNotDue), errors.Is(err, ErrDisputeManualOnly),
+			errors.Is(err, ErrContractDisputed), errors.Is(err, ErrContractClosed),
+			errors.Is(err, ErrNothingToRelease), errors.Is(err, ErrChargebackOpen):
+			// expected: not releasable by the automatic path
+		default:
+			if firstErr == nil {
+				firstErr = fmt.Errorf("contract %s: %w", id, err)
+			}
+		}
+	}
+	return released, firstErr
 }
 
 func (s *Service) openDisputeCount(contractID string) (int64, error) {
