@@ -34,6 +34,24 @@ func TestReleaseDelayFromEnv(t *testing.T) {
 	}
 }
 
+func TestAutoReleaseFrom(t *testing.T) {
+	def := time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+	cases := map[string]time.Time{
+		"":                     def,
+		"   ":                  def,
+		"2027-01-15":           time.Date(2027, 1, 15, 0, 0, 0, 0, time.UTC),
+		"2027-01-15T08:30:00Z": time.Date(2027, 1, 15, 8, 30, 0, 0, time.UTC),
+		"not a date":           def, // invalid keeps the safe default
+		"15/01/2027":           def,
+	}
+	for in, want := range cases {
+		t.Setenv("AUTO_RELEASE_FROM", in)
+		if got := AutoReleaseFrom(); !got.Equal(want) {
+			t.Errorf("AUTO_RELEASE_FROM=%q: got %v, want %v", in, got, want)
+		}
+	}
+}
+
 func TestReleaseDue(t *testing.T) {
 	completed := time.Date(2026, 12, 20, 10, 0, 0, 0, time.UTC)
 	contract := &models.Contract{CompletedAt: &completed}

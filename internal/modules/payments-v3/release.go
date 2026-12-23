@@ -37,6 +37,25 @@ var (
 
 const defaultReleaseDelay = 48 * time.Hour
 
+// Contracts completed before this moment are never picked up by the automatic release job.
+// Older held payments are left for an admin to release by hand.
+var defaultAutoReleaseFrom = time.Date(2026, 12, 23, 0, 0, 0, 0, time.UTC)
+
+// AutoReleaseFrom is the earliest completion time the automatic job will act on.
+// AUTO_RELEASE_FROM overrides it (RFC 3339, or just YYYY-MM-DD, taken as UTC); an invalid value keeps the default.
+func AutoReleaseFrom() time.Time {
+	v := strings.TrimSpace(os.Getenv("AUTO_RELEASE_FROM"))
+	if v == "" {
+		return defaultAutoReleaseFrom
+	}
+	for _, layout := range []string{time.RFC3339, "2006-01-02"} {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t
+		}
+	}
+	return defaultAutoReleaseFrom
+}
+
 // ReleaseDelay is how long funds stay in escrow after both sides complete.
 // RELEASE_DELAY_HOURS overrides the 48h default (fractions allowed, e.g. 0.02 for testing).
 func ReleaseDelay() time.Duration {
@@ -139,12 +158,14 @@ func (s *Service) HasHeldEscrow(contractID string) (bool, error) {
 }
 
 // ReleaseDue releases every held escrow whose hold has elapsed and returns the contracts it paid out.
+// Only contracts completed on or after AutoReleaseFrom() are considered.
 // It is safe to run repeatedly and from several processes: each escrow is claimed with a conditional update,
 // and contracts that are disputed, had a dispute, or are not yet due are skipped by ReleaseContractFunds itself.
 func (s *Service) ReleaseDue(now time.Time) ([]string, error) {
 	cutoff := now.Add(-ReleaseDelay())
 	dueContracts := s.db.Model(&models.Contract{}).Select("id").
-		Where("client_completed = ? AND freelancer_completed = ? AND completed_at IS NOT NULL AND completed_at <= ?", true, true, cutoff)
+		Where("client_completed = ? AND freelancer_completed = ? AND completed_at IS NOT NULL AND completed_at <= ? AND completed_at >= ?",
+			true, true, cutoff, AutoReleaseFrom())
 
 	var contractIDs []string
 	if err := s.db.Model(&models.EscrowTransactionV3{}).
