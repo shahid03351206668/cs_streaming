@@ -223,6 +223,7 @@ func MakeRouter(db *gorm.DB, appConfig *config.Config, fcmClient *fcm.FCMClient,
 		disputeAdmin.GET("/:id/chat", disputeHandler.AdminGetDisputeChat)
 		disputeAdmin.PUT("/:id/resolve", disputeHandler.AdminResolveDispute)
 		disputeAdmin.POST("/:id/refund", disputeHandler.AdminRefundDispute)
+		disputeAdmin.POST("/:id/split", disputeHandler.AdminSplitDispute)
 	}
 
 	promoAdmin := router.Group("/api/v1/admin/promotions", middleware.AdminOnly()...)

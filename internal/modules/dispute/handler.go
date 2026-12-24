@@ -332,6 +332,39 @@ func (h *Handler) AdminRefundDispute(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "dispute settled", "data": dispute, "payment": payment})
 }
 
+// AdminSplitDispute divides the held payment between client and freelancer by percentage.
+func (h *Handler) AdminSplitDispute(c *gin.Context) {
+	user := c.MustGet("user").(models.User)
+
+	var body struct {
+		Reason        string  `json:"reason" binding:"required,min=5"`
+		ClientPercent float64 `json:"client_percent"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "error", "error": err.Error()})
+		return
+	}
+
+	dispute, err := h.service.AdminSplitDispute(c.Param("id"), user.ID, body.Reason, decimal.NewFromFloat(body.ClientPercent))
+	if err != nil {
+		status := http.StatusBadRequest
+		switch {
+		case err.Error() == "dispute not found":
+			status = http.StatusNotFound
+		case errors.Is(err, paymentsv3.ErrRefundStateChanged), errors.Is(err, paymentsv3.ErrAlreadyRefunded),
+			errors.Is(err, paymentsv3.ErrChargebackOpen):
+			status = http.StatusConflict
+		case isStripeFailure(err):
+			status = http.StatusBadGateway
+		}
+		c.JSON(status, gin.H{"message": "error", "error": err.Error()})
+		return
+	}
+
+	payment, _ := h.service.PaymentSummary(dispute.ContractID)
+	c.JSON(http.StatusOK, gin.H{"message": "payment split", "data": dispute, "payment": payment})
+}
+
 func isStripeFailure(err error) bool {
 	var se *stripe.Error
 	return errors.As(err, &se)

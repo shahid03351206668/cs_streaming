@@ -532,6 +532,13 @@ export const adminRefundDispute = (
     amount === undefined ? { reason, recipient } : { reason, amount, recipient }
   );
 
+/** Divides the held payment: client_percent to the client, the rest to the freelancer. */
+export const adminSplitDispute = (id: string, reason: string, clientPercent: number) =>
+  api.post<{ message: string; data: Dispute; payment: DisputePayment }>(
+    `/api/v1/admin/disputes/${id}/split`,
+    { reason, client_percent: clientPercent }
+  );
+
 // Email Accounts
 export interface EmailAccount {
   id: string;

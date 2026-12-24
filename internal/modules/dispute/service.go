@@ -426,7 +426,7 @@ var ErrInvalidOutcome = errors.New("outcome must be one of: none, freelancer, cl
 
 // outcome "freelancer" pays out and completes the job, "client" refunds and cancels it, "none" only reopens the contract; money moves first so a failure leaves the dispute open.
 func (s *Service) AdminResolveDispute(id, resolvedByID, resolution, outcome string, refundFees bool) (*models.Dispute, error) {
-	return s.resolve(id, resolvedByID, resolution, outcome, refundFees, nil)
+	return s.resolve(id, resolvedByID, resolution, outcome, refundFees, nil, nil)
 }
 
 // AdminRefundDispute pays a custom amount to the client (refund) or, when recipient is
@@ -436,12 +436,22 @@ func (s *Service) AdminRefundDispute(id, adminID, reason string, amount *decimal
 		if amount == nil {
 			return nil, errors.New("an amount is required when paying the freelancer")
 		}
-		return s.resolve(id, adminID, reason, models.DisputeOutcomeFreelancer, false, amount)
+		return s.resolve(id, adminID, reason, models.DisputeOutcomeFreelancer, false, amount, nil)
 	}
-	return s.resolve(id, adminID, reason, models.DisputeOutcomeClient, true, amount)
+	return s.resolve(id, adminID, reason, models.DisputeOutcomeClient, true, amount, nil)
 }
 
-func (s *Service) resolve(id, resolvedByID, resolution, outcome string, refundFees bool, amount *decimal.Decimal) (*models.Dispute, error) {
+// AdminSplitDispute divides the held payment (paid minus fees and charges) between the two
+// parties: clientPercent to the client, the rest to the freelancer.
+func (s *Service) AdminSplitDispute(id, adminID, reason string, clientPercent decimal.Decimal) (*models.Dispute, error) {
+	outcome := models.DisputeOutcomeFreelancer
+	if clientPercent.GreaterThan(decimal.NewFromInt(50)) {
+		outcome = models.DisputeOutcomeClient
+	}
+	return s.resolve(id, adminID, reason, outcome, false, nil, &clientPercent)
+}
+
+func (s *Service) resolve(id, resolvedByID, resolution, outcome string, refundFees bool, amount *decimal.Decimal, splitClientPercent *decimal.Decimal) (*models.Dispute, error) {
 	if outcome == "" {
 		outcome = models.DisputeOutcomeNone
 	}
@@ -462,7 +472,13 @@ func (s *Service) resolve(id, resolvedByID, resolution, outcome string, refundFe
 		return nil, errors.New("dispute is already resolved")
 	}
 
-	payoutAction, err := s.payments.SettleDispute(dispute.ContractID, resolvedByID, resolution, outcome, refundFees, amount)
+	var payoutAction string
+	var err error
+	if splitClientPercent != nil {
+		payoutAction, err = s.payments.SettleDisputeSplit(dispute.ContractID, resolvedByID, resolution, *splitClientPercent)
+	} else {
+		payoutAction, err = s.payments.SettleDispute(dispute.ContractID, resolvedByID, resolution, outcome, refundFees, amount)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -483,7 +499,12 @@ func (s *Service) resolve(id, resolvedByID, resolution, outcome string, refundFe
 		return nil, err
 	}
 
-	if err := applyContractOutcome(tx, &dispute, outcome, now); err != nil {
+	contractOutcome := outcome
+	if splitClientPercent != nil {
+		// The payment is fully settled either way, so the contract ends as completed.
+		contractOutcome = models.DisputeOutcomeFreelancer
+	}
+	if err := applyContractOutcome(tx, &dispute, contractOutcome, now); err != nil {
 		tx.Rollback()
 		return nil, err
 	}

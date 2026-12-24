@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/use-toast";
 import {
-  adminGetDispute, adminResolveDispute, adminRefundDispute,
+  adminGetDispute, adminResolveDispute, adminRefundDispute, adminSplitDispute,
   type Dispute, type DisputeStatus, type DisputeAttachment, type DisputePayment,
   type DisputeUser, type DisputeComment,
 } from "@/lib/api";
@@ -43,13 +43,14 @@ const ROLE_BADGE: Record<string, string> = {
   freelancer: "bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300",
 };
 
-type ResolveChoice = "refund_all" | "refund_bid" | "refund_custom" | "pay_freelancer" | "remarks_only";
+type ResolveChoice = "refund_all" | "refund_bid" | "refund_custom" | "split" | "pay_freelancer" | "remarks_only";
 
 const PAYOUT_LABEL: Record<string, string> = {
   refunded_in_full: "Client refunded in full",
   refunded_excluding_fees: "Client refunded the job amount; fees kept as a penalty",
   refunded_custom_amount: "Client refunded a custom amount",
   released_custom_amount: "A custom amount was paid to the freelancer",
+  split_payment: "Payment split between the client and the freelancer",
   already_refunded: "Client had already been refunded",
   released_to_freelancer: "Payment released to the freelancer",
   already_released: "Payment had already been released to the freelancer",
@@ -223,6 +224,7 @@ export default function DisputeDetailPage() {
   const [resolving, setResolving] = useState(false);
   const [choice, setChoice] = useState<ResolveChoice>("remarks_only");
   const [customAmount, setCustomAmount] = useState("");
+  const [clientPercent, setClientPercent] = useState("50");
   const [recipient, setRecipient] = useState<"client" | "freelancer">("client");
 
   const fetchDispute = () => {
@@ -243,11 +245,18 @@ export default function DisputeDetailPage() {
   const customValue = parseFloat(customAmount);
   const customMax =
     recipient === "freelancer" ? payment?.freelancer_net ?? 0 : payment?.max_refundable ?? 0;
+  // The split divides what is left after the platform fees and charges.
+  const splitPool = payment?.freelancer_net ?? 0;
+  const pct = parseFloat(clientPercent);
+  const splitValid = !isNaN(pct) && pct >= 0 && pct <= 100;
+  const splitFreelancer = splitValid ? Math.round(splitPool * (100 - pct)) / 100 : 0;
+  const splitClient = splitValid ? Math.round((splitPool - splitFreelancer) * 100) / 100 : 0;
   const customValid = !isNaN(customValue) && customValue > 0 && customValue <= customMax;
 
   const openResolve = () => {
     setChoice(canRefund ? "refund_all" : "remarks_only");
     setCustomAmount("");
+    setClientPercent("50");
     setRecipient(canRefund ? "client" : "freelancer");
     setResolveOpen(true);
   };
@@ -263,6 +272,7 @@ export default function DisputeDetailPage() {
     const remarks = resolution.trim();
     if (remarks.length < 5) return;
     if (choice === "refund_custom" && !customValid) return;
+    if (choice === "split" && !splitValid) return;
     setResolving(true);
     try {
       if (choice === "refund_all") {
@@ -271,6 +281,8 @@ export default function DisputeDetailPage() {
         await adminResolveDispute(id, { resolution: remarks, outcome: "client", refund_fees: false });
       } else if (choice === "refund_custom") {
         await adminRefundDispute(id, remarks, customValue, recipient);
+      } else if (choice === "split") {
+        await adminSplitDispute(id, remarks, pct);
       } else if (choice === "pay_freelancer") {
         await adminResolveDispute(id, { resolution: remarks, outcome: "freelancer" });
       } else {
@@ -313,6 +325,12 @@ export default function DisputeDetailPage() {
           disabled: !canRefund && !canPayFreelancer,
         },
         {
+          value: "split",
+          title: "Split between client and freelancer",
+          detail: `Divide ${money(splitPool, payment.currency)} (what the client paid minus platform fees and charges) by percentage. The contract is completed.`,
+          disabled: !canRefund || !canPayFreelancer,
+        },
+        {
           value: "pay_freelancer",
           title: `Pay the freelancer — ${money(payment.freelancer_net, payment.currency)}`,
           detail: "The held payment is released to the freelancer and the contract is completed.",
@@ -320,8 +338,8 @@ export default function DisputeDetailPage() {
         },
         {
           value: "remarks_only",
-          title: "Close with remarks only",
-          detail: "No money moves. The contract is reopened.",
+          title: "Reopen contract",
+          detail: "No money moves. The dispute is closed with your remarks and the contract is reopened.",
           disabled: false,
         },
       ]
@@ -697,6 +715,33 @@ export default function DisputeDetailPage() {
                     <div className="flex-1">
                       <p className="text-sm font-medium">{c.title}</p>
                       <p className="text-xs text-muted-foreground">{c.detail}</p>
+                      {c.value === "split" && choice === "split" && (
+                        <div className="mt-2 space-y-2 text-sm">
+                          <div className="flex items-center gap-2">
+                            <span className="w-24">Client gets</span>
+                            <input
+                              type="number"
+                              min="0"
+                              max="100"
+                              step="1"
+                              value={clientPercent}
+                              onChange={(e) => setClientPercent(e.target.value)}
+                              className="h-8 w-20 rounded-md border border-input bg-background px-2 text-sm"
+                            />
+                            <span>%</span>
+                            <span className="ml-auto font-medium">{money(splitClient, payment?.currency)}</span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="w-24">Freelancer gets</span>
+                            <span className="w-20 px-2">{splitValid ? Math.round((100 - pct) * 100) / 100 : "—"}</span>
+                            <span>%</span>
+                            <span className="ml-auto font-medium">{money(splitFreelancer, payment?.currency)}</span>
+                          </div>
+                          {!splitValid && (
+                            <p className="text-xs text-red-600">Enter a percentage between 0 and 100.</p>
+                          )}
+                        </div>
+                      )}
                       {c.value === "refund_custom" && choice === "refund_custom" && (
                         <div className="mt-2 space-y-2">
                         <div className="flex gap-4 text-sm">
@@ -772,7 +817,8 @@ export default function DisputeDetailPage() {
                 disabled={
                   resolving ||
                   resolution.trim().length < 5 ||
-                  (choice === "refund_custom" && !customValid)
+                  (choice === "refund_custom" && !customValid) ||
+                  (choice === "split" && !splitValid)
                 }
                 className="bg-green-600 hover:bg-green-700 text-white"
               >
