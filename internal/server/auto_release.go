@@ -6,6 +6,7 @@ import (
 
 	"tasksy/config"
 	"tasksy/internal/modules/email"
+	"tasksy/internal/modules/notifications"
 	paymentsv3 "tasksy/internal/modules/payments-v3"
 	"tasksy/models"
 	"tasksy/pkg/logger"
@@ -17,14 +18,40 @@ import (
 const autoReleaseInterval = 5 * time.Minute
 
 // Releases escrow automatically once the post-completion hold (48h by default) has passed,
-// then sends the freelancer the "payment released" email that used to go out at completion time.
-func startAutoRelease(db *gorm.DB, appConfig *config.Config, emailService *email.Service) {
+// sends the freelancer the "payment released" email, and sends the "payment will be released soon"
+// reminders (24h and 6h before release by default).
+func startAutoRelease(db *gorm.DB, appConfig *config.Config, emailService *email.Service, notifService *notifications.Service) {
 	paymentsv3.NewService(db).StartAutoRelease(
 		context.Background(),
 		appConfig.Stripe.SecretKey,
 		autoReleaseInterval,
 		func(contractID string) { sendPaymentReleasedEmail(db, emailService, contractID) },
+		func(r paymentsv3.ReleaseReminder) { sendReleaseReminder(db, notifService, r) },
 	)
+}
+
+func sendReleaseReminder(db *gorm.DB, notifService *notifications.Service, r paymentsv3.ReleaseReminder) {
+	if notifService == nil {
+		return
+	}
+
+	var contract models.Contract
+	if err := db.Select("id, job_post_id").First(&contract, "id = ?", r.ContractID).Error; err != nil {
+		logger.Log.Error("release reminder: contract lookup failed", zap.String("contract_id", r.ContractID), zap.Error(err))
+		return
+	}
+
+	jobTitle := "your job"
+	var jobPost models.JobPost
+	if err := db.Select("title").First(&jobPost, "id = ?", contract.JobPostID).Error; err == nil {
+		jobTitle = jobPost.Title
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := notifService.NotifyPaymentReleaseReminder(ctx, r.FreelancerID, jobTitle, r.ContractID, contract.JobPostID, r.TimeLeft); err != nil {
+		logger.Log.Error("release reminder failed", zap.String("contract_id", r.ContractID), zap.Error(err))
+	}
 }
 
 func sendPaymentReleasedEmail(db *gorm.DB, emailService *email.Service, contractID string) {

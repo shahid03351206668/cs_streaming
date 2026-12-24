@@ -333,8 +333,53 @@ func (s *Service) NotifyAwaitingCompletion(ctx context.Context, recipientUserID,
 		ctx,
 		recipientUserID,
 		"Action Required",
-		"The other party has marked '"+jobTitle+"' as complete. Please confirm to release payment.",
+		"The other party has marked '"+jobTitle+"' as complete. Please review and confirm completion so the payment process can begin.",
 		"awaiting_completion",
+		"/contract",
+		map[string]string{"contract_id": contractID, "job_post_id": jobPostID},
+	)
+}
+
+// HumanDuration renders a duration for notification text: "48 hours", "1 hour", "10 minutes".
+func HumanDuration(d time.Duration) string {
+	if d >= time.Hour {
+		h := int(math.Round(d.Hours()))
+		if h == 1 {
+			return "1 hour"
+		}
+		return fmt.Sprintf("%d hours", h)
+	}
+	m := int(math.Round(d.Minutes()))
+	if m < 1 {
+		m = 1
+	}
+	if m == 1 {
+		return "1 minute"
+	}
+	return fmt.Sprintf("%d minutes", m)
+}
+
+// NotifyPaymentScheduled tells the freelancer that the job is complete and when the held payment will be released.
+func (s *Service) NotifyPaymentScheduled(ctx context.Context, recipientUserID, jobTitle, contractID, jobPostID string, hold time.Duration) error {
+	return s.notifyUser(
+		ctx,
+		recipientUserID,
+		"Job Completed",
+		"Both parties have confirmed '"+jobTitle+"' as complete. Your payment is being held securely and will be released to you in "+HumanDuration(hold)+".",
+		"payment_scheduled",
+		"/contract",
+		map[string]string{"contract_id": contractID, "job_post_id": jobPostID},
+	)
+}
+
+// NotifyPaymentReleaseReminder reminds the freelancer how long is left before the held payment is released.
+func (s *Service) NotifyPaymentReleaseReminder(ctx context.Context, recipientUserID, jobTitle, contractID, jobPostID string, timeLeft time.Duration) error {
+	return s.notifyUser(
+		ctx,
+		recipientUserID,
+		"Payment Release Reminder",
+		"Your payment for '"+jobTitle+"' will be released in approximately "+HumanDuration(timeLeft)+".",
+		"payment_release_reminder",
 		"/contract",
 		map[string]string{"contract_id": contractID, "job_post_id": jobPostID},
 	)

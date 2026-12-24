@@ -61,6 +61,11 @@ type EscrowTransactionV3 struct {
 	ReleaseNote string `gorm:"type:text" json:"release_note,omitempty"`
 	// Bumped when Stripe rejects a transfer so the next attempt uses a fresh idempotency key.
 	TransferAttempt int `gorm:"default:0" json:"-"`
+
+	// Stamped when each "payment will be released soon" reminder is sent to the freelancer,
+	// so a restart or repeated check can never send the same reminder twice.
+	FirstReminderSentAt *time.Time `json:"-"`
+	FinalReminderSentAt *time.Time `json:"-"`
 }
 
 func (EscrowTransactionV3) TableName() string {

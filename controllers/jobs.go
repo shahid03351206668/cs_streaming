@@ -938,6 +938,8 @@ func CompleteContract(c *gin.Context) {
 		}
 	}
 
+	paymentScheduled := paymentRelease["status"] == "scheduled"
+
 	go func(ctr models.Contract, actorID string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -951,7 +953,12 @@ func CompleteContract(c *gin.Context) {
 		if notificationService != nil {
 			if ctr.ClientCompleted && ctr.FreelancerCompleted {
 				_ = notificationService.NotifyJobCompleted(ctx, ctr.ClientID, jobTitle, ctr.ID, ctr.JobPostID)
-				_ = notificationService.NotifyJobCompleted(ctx, ctr.FreelancerID, jobTitle, ctr.ID, ctr.JobPostID)
+				if paymentScheduled {
+					// The freelancer is told when the held payment will be released.
+					_ = notificationService.NotifyPaymentScheduled(ctx, ctr.FreelancerID, jobTitle, ctr.ID, ctr.JobPostID, paymentsv3.ReleaseDelay())
+				} else {
+					_ = notificationService.NotifyJobCompleted(ctx, ctr.FreelancerID, jobTitle, ctr.ID, ctr.JobPostID)
+				}
 			} else {
 				otherPartyID := ctr.FreelancerID
 				if actorID == ctr.FreelancerID {

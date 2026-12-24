@@ -67,6 +67,33 @@ func ReleaseDelay() time.Duration {
 	return defaultReleaseDelay
 }
 
+// reminderLead reads "hours before release" from an environment variable, falling back to def.
+func reminderLead(envKey string, def time.Duration) time.Duration {
+	if v := strings.TrimSpace(os.Getenv(envKey)); v != "" {
+		if h, err := strconv.ParseFloat(v, 64); err == nil && h > 0 {
+			return time.Duration(h * float64(time.Hour))
+		}
+	}
+	return def
+}
+
+// FirstReminderLead is how long before release the first reminder goes out (REMINDER_FIRST_HOURS, default 24).
+func FirstReminderLead() time.Duration { return reminderLead("REMINDER_FIRST_HOURS", 24*time.Hour) }
+
+// FinalReminderLead is how long before release the last reminder goes out (REMINDER_FINAL_HOURS, default 6).
+func FinalReminderLead() time.Duration { return reminderLead("REMINDER_FINAL_HOURS", 6*time.Hour) }
+
+// reminderDue reports whether a reminder `lead` before release should be sent now:
+// the release is no more than `lead` away, but has not happened yet. A lead as long as the whole hold
+// is never due, because the completion notice already says how long the wait is.
+func reminderDue(completedAt, now time.Time, delay, lead time.Duration) bool {
+	if lead >= delay {
+		return false
+	}
+	releaseAt := completedAt.Add(delay)
+	return !now.Before(releaseAt.Add(-lead)) && now.Before(releaseAt)
+}
+
 // releaseDue reports whether the post-completion hold has elapsed. The hold starts at CompletedAt,
 // which is set only once both sides have completed.
 func releaseDue(contract *models.Contract, now time.Time, delay time.Duration) error {
