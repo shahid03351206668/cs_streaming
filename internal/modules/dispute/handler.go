@@ -294,9 +294,15 @@ func (h *Handler) AdminRefundDispute(c *gin.Context) {
 	var body struct {
 		Reason string   `json:"reason" binding:"required,min=5"`
 		Amount *float64 `json:"amount"`
+		// "client" (default) or "freelancer": who receives the amount.
+		Recipient string `json:"recipient"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "error", "error": err.Error()})
+		return
+	}
+	if body.Recipient != "" && body.Recipient != "client" && body.Recipient != "freelancer" {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "error", "error": "recipient must be client or freelancer"})
 		return
 	}
 
@@ -306,7 +312,7 @@ func (h *Handler) AdminRefundDispute(c *gin.Context) {
 		amount = &d
 	}
 
-	dispute, err := h.service.AdminRefundDispute(c.Param("id"), user.ID, body.Reason, amount)
+	dispute, err := h.service.AdminRefundDispute(c.Param("id"), user.ID, body.Reason, amount, body.Recipient)
 	if err != nil {
 		status := http.StatusBadRequest
 		switch {
@@ -323,7 +329,7 @@ func (h *Handler) AdminRefundDispute(c *gin.Context) {
 	}
 
 	payment, _ := h.service.PaymentSummary(dispute.ContractID)
-	c.JSON(http.StatusOK, gin.H{"message": "client refunded", "data": dispute, "payment": payment})
+	c.JSON(http.StatusOK, gin.H{"message": "dispute settled", "data": dispute, "payment": payment})
 }
 
 func isStripeFailure(err error) bool {

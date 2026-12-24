@@ -13,6 +13,7 @@ import (
 const (
 	PayoutNone                  = "none"
 	PayoutReleased              = "released_to_freelancer"
+	PayoutReleasedAmount        = "released_custom_amount"
 	PayoutAlreadyReleased       = "already_released"
 	PayoutRefundedFull          = "refunded_in_full"
 	PayoutRefundedExcludingFees = "refunded_excluding_fees"
@@ -32,14 +33,15 @@ func (s *Service) SettleDispute(contractID, adminID, note, outcome string, refun
 
 	switch outcome {
 	case models.DisputeOutcomeFreelancer:
-		return s.settleForFreelancer(contractID, adminID, note, &payment)
+		return s.settleForFreelancer(contractID, adminID, note, amount, &payment)
 	case models.DisputeOutcomeClient:
 		return s.settleForClient(contractID, adminID, note, refundFees, amount, &payment)
 	}
 	return PayoutNone, nil
 }
 
-func (s *Service) settleForFreelancer(contractID, adminID, note string, payment *models.PaymentTransactionV3) (string, error) {
+// A non-nil amount pays the freelancer only that much; the rest stays with the platform.
+func (s *Service) settleForFreelancer(contractID, adminID, note string, amount *decimal.Decimal, payment *models.PaymentTransactionV3) (string, error) {
 	var escrow models.EscrowTransactionV3
 	if err := s.db.Where("payment_transaction_id = ?", payment.ID).First(&escrow).Error; err != nil {
 		return "", err
@@ -63,6 +65,22 @@ func (s *Service) settleForFreelancer(contractID, adminID, note string, payment 
 	}
 	if contract.Status == models.ContractStatusCancelled || contract.Status == models.ContractStatusTerminated {
 		return "", ErrContractClosed
+	}
+	if amount != nil {
+		custom := amount.Round(2)
+		if !custom.IsPositive() || custom.GreaterThan(escrow.Amount) {
+			return "", ErrCustomAmountRange
+		}
+		// Only the transfer reads Amount, so a copy pays less without touching the stored escrow.
+		partial := escrow
+		partial.Amount = custom
+		if err := s.releaseHeld(&partial, &contract, adminID, note); err != nil {
+			return "", err
+		}
+		if custom.Equal(escrow.Amount) {
+			return PayoutReleased, nil
+		}
+		return PayoutReleasedAmount, nil
 	}
 	if err := s.releaseHeld(&escrow, &contract, adminID, note); err != nil {
 		return "", err
@@ -105,6 +123,8 @@ func (s *Service) settleForClient(contractID, adminID, note string, refundFees b
 	}
 	return action, nil
 }
+
+var ErrCustomAmountRange = errors.New("the amount must be more than zero and no more than the freelancer's held payment")
 
 type DisputePayment struct {
 	HasPayment      bool    `json:"has_payment"`

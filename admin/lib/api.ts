@@ -521,10 +521,15 @@ export const adminResolveDispute = (id: string, params: ResolveDisputeParams) =>
   api.put<{ message: string; data: Dispute }>(`/api/v1/admin/disputes/${id}/resolve`, params);
 
 /** Refunds the client and resolves the dispute in their favour; omit amount to refund everything they paid. */
-export const adminRefundDispute = (id: string, reason: string, amount?: number) =>
+export const adminRefundDispute = (
+  id: string,
+  reason: string,
+  amount?: number,
+  recipient: "client" | "freelancer" = "client"
+) =>
   api.post<{ message: string; data: Dispute; payment: DisputePayment }>(
     `/api/v1/admin/disputes/${id}/refund`,
-    amount === undefined ? { reason } : { reason, amount }
+    amount === undefined ? { reason, recipient } : { reason, amount, recipient }
   );
 
 // Email Accounts

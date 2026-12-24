@@ -49,6 +49,7 @@ const PAYOUT_LABEL: Record<string, string> = {
   refunded_in_full: "Client refunded in full",
   refunded_excluding_fees: "Client refunded the job amount; fees kept as a penalty",
   refunded_custom_amount: "Client refunded a custom amount",
+  released_custom_amount: "A custom amount was paid to the freelancer",
   already_refunded: "Client had already been refunded",
   released_to_freelancer: "Payment released to the freelancer",
   already_released: "Payment had already been released to the freelancer",
@@ -222,6 +223,7 @@ export default function DisputeDetailPage() {
   const [resolving, setResolving] = useState(false);
   const [choice, setChoice] = useState<ResolveChoice>("remarks_only");
   const [customAmount, setCustomAmount] = useState("");
+  const [recipient, setRecipient] = useState<"client" | "freelancer">("client");
 
   const fetchDispute = () => {
     setLoading(true);
@@ -239,12 +241,14 @@ export default function DisputeDetailPage() {
   const canRefund = !!payment?.can_refund;
   const canPayFreelancer = payment?.has_payment && payment.escrow_status === "held";
   const customValue = parseFloat(customAmount);
-  const customValid =
-    !isNaN(customValue) && customValue > 0 && customValue <= (payment?.max_refundable ?? 0);
+  const customMax =
+    recipient === "freelancer" ? payment?.freelancer_net ?? 0 : payment?.max_refundable ?? 0;
+  const customValid = !isNaN(customValue) && customValue > 0 && customValue <= customMax;
 
   const openResolve = () => {
     setChoice(canRefund ? "refund_all" : "remarks_only");
     setCustomAmount("");
+    setRecipient(canRefund ? "client" : "freelancer");
     setResolveOpen(true);
   };
 
@@ -266,7 +270,7 @@ export default function DisputeDetailPage() {
       } else if (choice === "refund_bid") {
         await adminResolveDispute(id, { resolution: remarks, outcome: "client", refund_fees: false });
       } else if (choice === "refund_custom") {
-        await adminRefundDispute(id, remarks, customValue);
+        await adminRefundDispute(id, remarks, customValue, recipient);
       } else if (choice === "pay_freelancer") {
         await adminResolveDispute(id, { resolution: remarks, outcome: "freelancer" });
       } else {
@@ -301,9 +305,12 @@ export default function DisputeDetailPage() {
         },
         {
           value: "refund_custom",
-          title: "Refund a custom amount",
-          detail: `Up to ${money(payment.max_refundable, payment.currency)}. The rest stays with the platform and the freelancer is not paid.`,
-          disabled: !canRefund,
+          title: "Pay a custom amount",
+          detail:
+            recipient === "freelancer"
+              ? `Pay the freelancer up to ${money(payment.freelancer_net, payment.currency)}. The rest stays with the platform and the client is not refunded.`
+              : `Refund the client up to ${money(payment.max_refundable, payment.currency)}. The rest stays with the platform and the freelancer is not paid.`,
+          disabled: !canRefund && !canPayFreelancer,
         },
         {
           value: "pay_freelancer",
@@ -691,13 +698,37 @@ export default function DisputeDetailPage() {
                       <p className="text-sm font-medium">{c.title}</p>
                       <p className="text-xs text-muted-foreground">{c.detail}</p>
                       {c.value === "refund_custom" && choice === "refund_custom" && (
-                        <div className="mt-2 flex items-center gap-2">
+                        <div className="mt-2 space-y-2">
+                        <div className="flex gap-4 text-sm">
+                          <span className="text-muted-foreground">Pay to:</span>
+                          <label className={`flex items-center gap-1 ${canRefund ? "" : "opacity-50"}`}>
+                            <input
+                              type="radio"
+                              name="custom-recipient"
+                              checked={recipient === "client"}
+                              disabled={!canRefund}
+                              onChange={() => setRecipient("client")}
+                            />
+                            Client
+                          </label>
+                          <label className={`flex items-center gap-1 ${canPayFreelancer ? "" : "opacity-50"}`}>
+                            <input
+                              type="radio"
+                              name="custom-recipient"
+                              checked={recipient === "freelancer"}
+                              disabled={!canPayFreelancer}
+                              onChange={() => setRecipient("freelancer")}
+                            />
+                            Freelancer
+                          </label>
+                        </div>
+                        <div className="flex items-center gap-2">
                           <span className="text-sm">£</span>
                           <input
                             type="number"
                             min="0.01"
                             step="0.01"
-                            max={payment?.max_refundable}
+                            max={customMax}
                             value={customAmount}
                             onChange={(e) => setCustomAmount(e.target.value)}
                             placeholder="Amount"
@@ -705,9 +736,10 @@ export default function DisputeDetailPage() {
                           />
                           {customAmount !== "" && !customValid && (
                             <span className="text-xs text-red-600">
-                              Enter an amount up to {money(payment?.max_refundable ?? 0, payment?.currency)}
+                              Enter an amount up to {money(customMax, payment?.currency)}
                             </span>
                           )}
+                        </div>
                         </div>
                       )}
                     </div>

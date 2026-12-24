@@ -429,8 +429,15 @@ func (s *Service) AdminResolveDispute(id, resolvedByID, resolution, outcome stri
 	return s.resolve(id, resolvedByID, resolution, outcome, refundFees, nil)
 }
 
-// AdminRefundDispute refunds the client (all of it, or amount) and resolves the dispute in their favour.
-func (s *Service) AdminRefundDispute(id, adminID, reason string, amount *decimal.Decimal) (*models.Dispute, error) {
+// AdminRefundDispute pays a custom amount to the client (refund) or, when recipient is
+// "freelancer", to the freelancer, and resolves the dispute in that party's favour.
+func (s *Service) AdminRefundDispute(id, adminID, reason string, amount *decimal.Decimal, recipient string) (*models.Dispute, error) {
+	if recipient == "freelancer" {
+		if amount == nil {
+			return nil, errors.New("an amount is required when paying the freelancer")
+		}
+		return s.resolve(id, adminID, reason, models.DisputeOutcomeFreelancer, false, amount)
+	}
 	return s.resolve(id, adminID, reason, models.DisputeOutcomeClient, true, amount)
 }
 
