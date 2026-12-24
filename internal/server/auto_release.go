@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"os"
+	"strconv"
 	"time"
 
 	"tasksy/config"
@@ -15,7 +17,18 @@ import (
 	"gorm.io/gorm"
 )
 
-const autoReleaseInterval = 5 * time.Minute
+const defaultAutoReleaseInterval = 5 * time.Minute
+
+// autoReleaseInterval is how often the sweeper looks for due releases and reminders.
+// AUTO_RELEASE_CHECK_SECONDS overrides it (minimum 10) so short test holds are timely.
+func autoReleaseInterval() time.Duration {
+	if v := os.Getenv("AUTO_RELEASE_CHECK_SECONDS"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n >= 10 {
+			return time.Duration(n) * time.Second
+		}
+	}
+	return defaultAutoReleaseInterval
+}
 
 // Releases escrow automatically once the post-completion hold (48h by default) has passed,
 // sends the freelancer the "payment released" email, and sends the "payment will be released soon"
@@ -24,7 +37,7 @@ func startAutoRelease(db *gorm.DB, appConfig *config.Config, emailService *email
 	paymentsv3.NewService(db).StartAutoRelease(
 		context.Background(),
 		appConfig.Stripe.SecretKey,
-		autoReleaseInterval,
+		autoReleaseInterval(),
 		func(contractID string) { sendPaymentReleasedEmail(db, emailService, contractID) },
 		func(r paymentsv3.ReleaseReminder) { sendReleaseReminder(db, notifService, r) },
 	)
