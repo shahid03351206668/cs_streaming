@@ -334,6 +334,8 @@ func (s *Service) AdminGetDispute(id string) (*models.Dispute, error) {
 	err := s.db.
 		Preload("FiledBy").
 		Preload("Contract").
+		Preload("Contract.Client").
+		Preload("Contract.Freelancer").
 		Preload("ResolvedBy").
 		Preload("Attachments", "entity_type = ?", entityType).
 		Preload("Comments", preloadComments).
@@ -345,6 +347,42 @@ func (s *Service) AdminGetDispute(id string) (*models.Dispute, error) {
 		return nil, err
 	}
 	return &dispute, nil
+}
+
+// AdminGetDisputeChat returns the chat between the contract's client and
+// freelancer for the job, oldest message first. found is false when the two
+// never started a conversation.
+func (s *Service) AdminGetDisputeChat(id string) (messages []models.ChatMessage, found bool, err error) {
+	var dispute models.Dispute
+	if err := s.db.Preload("Contract").First(&dispute, "id = ?", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, false, errors.New("dispute not found")
+		}
+		return nil, false, err
+	}
+	c := dispute.Contract
+
+	var conv models.ChatConversation
+	err = s.db.Raw(`
+		SELECT c.* FROM chat_conversation c
+		JOIN chat_participants p1 ON c.id = p1.conversation_id AND p1.user_id = ?
+		JOIN chat_participants p2 ON c.id = p2.conversation_id AND p2.user_id = ?
+		WHERE c.job_post_id = ? AND c.deleted_at IS NULL
+		ORDER BY c.created_at ASC
+		LIMIT 1`, c.ClientID, c.FreelancerID, c.JobPostID).Scan(&conv).Error
+	if err != nil {
+		return nil, false, err
+	}
+	if conv.ID == "" {
+		return nil, false, nil
+	}
+
+	err = s.db.Where("conversation_id = ?", conv.ID).
+		Preload("Sender").
+		Preload("Attachments").
+		Order("created_at ASC").
+		Find(&messages).Error
+	return messages, true, err
 }
 
 func (s *Service) AdminListDisputes(page, limit int, status, contractID string) ([]models.Dispute, int64, error) {

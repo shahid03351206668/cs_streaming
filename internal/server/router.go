@@ -220,6 +220,7 @@ func MakeRouter(db *gorm.DB, appConfig *config.Config, fcmClient *fcm.FCMClient,
 	{
 		disputeAdmin.GET("", disputeHandler.AdminListDisputes)
 		disputeAdmin.GET("/:id", disputeHandler.AdminGetDispute)
+		disputeAdmin.GET("/:id/chat", disputeHandler.AdminGetDisputeChat)
 		disputeAdmin.PUT("/:id/resolve", disputeHandler.AdminResolveDispute)
 		disputeAdmin.POST("/:id/refund", disputeHandler.AdminRefundDispute)
 	}

@@ -212,6 +212,23 @@ func (h *Handler) AdminGetDispute(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": dispute, "payment": payment})
 }
 
+// AdminGetDisputeChat shows an admin the conversation between the two parties.
+func (h *Handler) AdminGetDisputeChat(c *gin.Context) {
+	messages, found, err := h.service.AdminGetDisputeChat(c.Param("id"))
+	if err != nil {
+		if err.Error() == "dispute not found" {
+			c.JSON(http.StatusNotFound, gin.H{"message": "error", "error": err.Error()})
+			return
+		}
+		c.JSON(http.StatusInternalServerError, gin.H{"message": "error", "error": err.Error()})
+		return
+	}
+	if messages == nil {
+		messages = []models.ChatMessage{}
+	}
+	c.JSON(http.StatusOK, gin.H{"message": "success", "found": found, "data": messages})
+}
+
 func (h *Handler) AdminListDisputes(c *gin.Context) {
 	page, _ := strconv.Atoi(c.DefaultQuery("page", "1"))
 	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "20"))

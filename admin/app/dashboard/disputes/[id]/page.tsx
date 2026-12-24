@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft, CheckCircle, Clock, User, FileText, Loader2,
-  Paperclip, Download, Image, File as FileIcon, Wallet,
+  Paperclip, Download, Image, File as FileIcon, Wallet, Users, MessageSquare,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import { useToast } from "@/components/ui/use-toast";
 import {
   adminGetDispute, adminResolveDispute, adminRefundDispute,
   type Dispute, type DisputeStatus, type DisputeAttachment, type DisputePayment,
+  type DisputeUser, type DisputeComment,
 } from "@/lib/api";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -120,6 +121,88 @@ function AttachmentItem({ file }: { file: DisputeAttachment }) {
 
       <Download className="h-4 w-4 text-muted-foreground group-hover:text-foreground shrink-0 transition-colors" />
     </a>
+  );
+}
+
+function Avatar({ user }: { user?: DisputeUser }) {
+  if (user?.profile_photo) {
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={user.profile_photo} alt="" className="h-10 w-10 rounded-full object-cover border shrink-0" />;
+  }
+  return (
+    <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center text-sm font-bold text-muted-foreground shrink-0">
+      {user?.first_name?.[0]}
+      {user?.last_name?.[0]}
+    </div>
+  );
+}
+
+function PersonRow({
+  role, label, user, filedBy,
+}: { role: string; label: string; user?: DisputeUser; filedBy: boolean }) {
+  return (
+    <div className="flex items-center gap-3">
+      <Avatar user={user} />
+      <div className="flex-1 min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-semibold text-sm">
+            {user ? `${user.first_name} ${user.last_name}` : "—"}
+          </p>
+          <span
+            className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium capitalize ${
+              ROLE_BADGE[role] ?? "bg-muted text-muted-foreground"
+            }`}
+          >
+            {role}
+          </span>
+          {filedBy && (
+            <span className="inline-flex items-center rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900 dark:text-red-300">
+              Filed by
+            </span>
+          )}
+        </div>
+        <p className="text-xs text-muted-foreground">{label}</p>
+        <p className="text-xs text-muted-foreground truncate">{user?.email}</p>
+      </div>
+    </div>
+  );
+}
+
+function CommentItem({ c, author }: { c: DisputeComment; author?: DisputeUser }) {
+  const name = author ? `${author.first_name} ${author.last_name}` : c.role === "admin" ? "Admin" : "Unknown";
+  return (
+    <div className="rounded-lg border p-3 space-y-2">
+      <div className="flex flex-wrap items-center gap-2">
+        <Avatar user={author} />
+        <div className="flex-1 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <p className="text-sm font-semibold">{name}</p>
+            <span
+              className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium capitalize ${
+                ROLE_BADGE[c.role] ?? "bg-muted text-muted-foreground"
+              }`}
+            >
+              {c.role}
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {new Date(c.created_at).toLocaleString("en-GB", {
+              day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+            })}
+          </p>
+        </div>
+      </div>
+      {c.text && <p className="text-sm whitespace-pre-wrap leading-relaxed">{c.text}</p>}
+      {c.url && c.type === "image" && (
+        <a href={c.url} target="_blank" rel="noopener noreferrer">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={c.url} alt={c.file_name ?? ""} className="max-h-72 rounded-md border" />
+        </a>
+      )}
+      {c.url && c.type === "video" && (
+        <video src={c.url} controls className="max-h-72 rounded-md border" />
+      )}
+    </div>
   );
 }
 
@@ -238,6 +321,11 @@ export default function DisputeDetailPage() {
     : [];
 
   const attachments = dispute?.attachments ?? [];
+  const comments = dispute?.comments ?? [];
+  const client = dispute?.contract?.client;
+  const freelancer = dispute?.contract?.freelancer;
+  const authorOf = (c: DisputeComment) =>
+    c.user_id === client?.id ? client : c.user_id === freelancer?.id ? freelancer : undefined;
 
   return (
     <div className="space-y-6">
@@ -439,46 +527,36 @@ export default function DisputeDetailPage() {
                 </CardContent>
               </Card>
 
-              {/* Filed By — with role badge */}
+              {/* People — client and freelancer, filer marked */}
               <Card>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-base flex items-center gap-2">
-                    <User className="h-4 w-4" /> Filed By
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="flex items-center gap-3">
-                  {dispute.filed_by?.profile_photo ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                      src={dispute.filed_by.profile_photo}
-                      alt=""
-                      className="h-10 w-10 rounded-full object-cover border shrink-0"
-                    />
-                  ) : (
-                    <div className="h-10 w-10 rounded-full bg-muted flex items-center justify-center text-sm font-bold text-muted-foreground shrink-0">
-                      {dispute.filed_by?.first_name?.[0]}
-                      {dispute.filed_by?.last_name?.[0]}
-                    </div>
-                  )}
-                  <div className="flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className="font-semibold text-sm">
-                        {dispute.filed_by
-                          ? `${dispute.filed_by.first_name} ${dispute.filed_by.last_name}`
-                          : "—"}
-                      </p>
-                      {dispute.filed_by_role && (
-                        <span
-                          className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium capitalize ${
-                            ROLE_BADGE[dispute.filed_by_role] ?? "bg-muted text-muted-foreground"
-                          }`}
-                        >
-                          {dispute.filed_by_role}
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs text-muted-foreground">{dispute.filed_by?.email}</p>
+                  <div className="flex items-center justify-between gap-2">
+                    <CardTitle className="text-base flex items-center gap-2">
+                      <Users className="h-4 w-4" /> People
+                    </CardTitle>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="gap-2"
+                      onClick={() => router.push(`/dashboard/disputes/${id}/chat`)}
+                    >
+                      <MessageSquare className="h-4 w-4" /> Chat Room
+                    </Button>
                   </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  {([
+                    { role: "client", label: "Client (posted the job)", user: client },
+                    { role: "freelancer", label: "Freelancer", user: freelancer },
+                  ] as const).map((p) => (
+                    <PersonRow
+                      key={p.role}
+                      role={p.role}
+                      label={p.label}
+                      user={p.user}
+                      filedBy={dispute.filed_by_role === p.role}
+                    />
+                  ))}
                 </CardContent>
               </Card>
 
@@ -545,6 +623,34 @@ export default function DisputeDetailPage() {
                 <div className="grid gap-2 sm:grid-cols-2">
                   {attachments.map((file) => (
                     <AttachmentItem key={file.id} file={file} />
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+
+          {/* ── Comments & evidence ─────────────────────────────────────── */}
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-base flex items-center gap-2">
+                <MessageSquare className="h-4 w-4" />
+                Comments &amp; Evidence
+                {comments.length > 0 && (
+                  <span className="ml-1 rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground">
+                    {comments.length}
+                  </span>
+                )}
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {comments.length === 0 ? (
+                <p className="text-sm text-muted-foreground py-4 text-center">
+                  No comments have been made on this dispute.
+                </p>
+              ) : (
+                <div className="space-y-3">
+                  {comments.map((c) => (
+                    <CommentItem key={c.id} c={c} author={authorOf(c)} />
                   ))}
                 </div>
               )}

@@ -386,6 +386,42 @@ export interface DisputeContract {
   status: string;
   client_id: string;
   freelancer_id: string;
+  client?: DisputeUser;
+  freelancer?: DisputeUser;
+}
+
+export interface DisputeComment {
+  id: string;
+  dispute_id: string;
+  user_id: string;
+  role: "client" | "freelancer" | "admin" | string;
+  type: "text" | "image" | "video";
+  text: string;
+  url?: string;
+  file_name?: string;
+  file_size?: number;
+  media_type?: string;
+  created_at: string;
+}
+
+export interface DisputeChatAttachment {
+  id: string;
+  url: string;
+  file_type: string;
+  mime_type: string;
+  file_name: string;
+  file_size: number;
+  duration: number;
+}
+
+export interface DisputeChatMessage {
+  id: string;
+  sender_id: string;
+  sender?: DisputeUser;
+  content: string;
+  type: string;
+  attachments?: DisputeChatAttachment[];
+  created_at: string;
 }
 
 export interface DisputeAttachment {
@@ -419,6 +455,7 @@ export interface Dispute {
   refund_fees?: boolean;
   payout_action?: string;
   attachments?: DisputeAttachment[];
+  comments?: DisputeComment[];
   created_at: string;
   updated_at: string;
 }
@@ -474,6 +511,11 @@ export interface ResolveDisputeParams {
   /** With outcome "client": false keeps the commission and platform fee as a penalty. */
   refund_fees?: boolean;
 }
+
+export const adminGetDisputeChat = (id: string) =>
+  api.get<{ message: string; found: boolean; data: DisputeChatMessage[] }>(
+    `/api/v1/admin/disputes/${id}/chat`
+  );
 
 export const adminResolveDispute = (id: string, params: ResolveDisputeParams) =>
   api.put<{ message: string; data: Dispute }>(`/api/v1/admin/disputes/${id}/resolve`, params);
