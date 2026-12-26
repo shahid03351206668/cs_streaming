@@ -75,6 +75,9 @@ func AppleSignInController(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "This account has been disabled"})
 		return
 	}
+	if refuseSuspended(c, *user, http.StatusForbidden) {
+		return
+	}
 	if refuseAdminAccount(c, user.ID) {
 		return
 	}

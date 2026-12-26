@@ -521,3 +521,39 @@ func (s *Service) NotifyNewJobPostedToInterestedUsers(ctx context.Context, job *
 
 	return nil
 }
+
+// NotifyContractCancelled tells the other party that a contract was cancelled.
+func (s *Service) NotifyContractCancelled(ctx context.Context, recipientUserID, jobTitle, cancelledByRole, contractID, jobPostID string, compensation string) error {
+	body := "The " + cancelledByRole + " has cancelled the contract for '" + jobTitle + "'."
+	if compensation != "" {
+		body += " You will receive " + compensation + " as compensation."
+	}
+	return s.notifyUser(
+		ctx,
+		recipientUserID,
+		"Contract Cancelled",
+		body,
+		"contract_cancelled",
+		"/contract",
+		map[string]string{"contract_id": contractID, "job_post_id": jobPostID},
+	)
+}
+
+// NotifyStrikeReceived tells a user they got a strike for a late cancellation.
+func (s *Service) NotifyStrikeReceived(ctx context.Context, userID, jobTitle, contractID string, used, max int, suspended bool) error {
+	title := "Strike Received"
+	body := fmt.Sprintf("You received strike %d of %d for cancelling '%s' too close to the start time.", used, max, jobTitle)
+	if suspended {
+		title = "Account Suspended"
+		body = fmt.Sprintf("You received strike %d of %d for cancelling '%s' and your account has been suspended. Please contact support.", used, max, jobTitle)
+	}
+	return s.notifyUser(
+		ctx,
+		userID,
+		title,
+		body,
+		"strike_received",
+		"/contract",
+		map[string]string{"contract_id": contractID},
+	)
+}

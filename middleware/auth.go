@@ -79,6 +79,14 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 
+		if user.Suspended {
+			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
+				"code":  "account_suspended",
+				"error": "Your account has been suspended",
+			})
+			return
+		}
+
 		c.Set("user", user)
 		c.Next()
 	}

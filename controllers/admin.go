@@ -70,6 +70,7 @@ func AdminUserListController(c *gin.Context) {
 		CreatedAt     string `json:"created_at"`
 		UpdatedAt     string `json:"updated_at"`
 		Disabled      bool   `json:"disabled"`
+		Suspended     bool   `json:"suspended"`
 		EmailVerified bool   `json:"email_verified"`
 		PhoneVerified bool   `json:"phone_verified"`
 	}
@@ -89,6 +90,8 @@ func AdminUserListController(c *gin.Context) {
 		query = query.Where("disabled = ?", false)
 	} else if status == "disabled" {
 		query = query.Where("disabled = ?", true)
+	} else if status == "suspended" {
+		query = query.Where("suspended = ?", true)
 	}
 	if emailVerified := c.Query("email_verified"); emailVerified != "" {
 		query = query.Where("email_verified = ?", emailVerified == "true")
@@ -677,6 +680,10 @@ func GetSystemSettings(c *gin.Context) {
 		"app_fee_percentage":               settings.AppFeePercentage,
 		"referral_discount_percentage":     settings.ReferralDiscountPercentage,
 		"referral_reward_amount":           settings.ReferralRewardAmount,
+
+		"cancellation_rule_enabled":          settings.CancellationRuleEnabled,
+		"cancellation_window_hours":          settings.CancellationWindowHours,
+		"cancellation_compensation_percent":  settings.CancellationCompensationPercent,
 	}})
 }
 
@@ -688,6 +695,10 @@ func UpdateSystemSettings(c *gin.Context) {
 		AppFeePercentage               *float64         `json:"app_fee_percentage"`
 		ReferralDiscountPercentage     *float64         `json:"referral_discount_percentage"`
 		ReferralRewardAmount           *decimal.Decimal `json:"referral_reward_amount"`
+
+		CancellationRuleEnabled         *bool    `json:"cancellation_rule_enabled"`
+		CancellationWindowHours         *float64 `json:"cancellation_window_hours"`
+		CancellationCompensationPercent *float64 `json:"cancellation_compensation_percent"`
 	}
 
 	if err := c.ShouldBindJSON(&body); err != nil {
@@ -716,6 +727,24 @@ func UpdateSystemSettings(c *gin.Context) {
 		updates["referral_reward_amount"] = body.ReferralRewardAmount
 	}
 
+	if body.CancellationRuleEnabled != nil {
+		updates["cancellation_rule_enabled"] = *body.CancellationRuleEnabled
+	}
+	if body.CancellationWindowHours != nil {
+		if *body.CancellationWindowHours < 0 || *body.CancellationWindowHours > 720 {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "error", "error": "cancellation_window_hours must be between 0 and 720"})
+			return
+		}
+		updates["cancellation_window_hours"] = *body.CancellationWindowHours
+	}
+	if body.CancellationCompensationPercent != nil {
+		if *body.CancellationCompensationPercent < 0 || *body.CancellationCompensationPercent > 100 {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "error", "error": "cancellation_compensation_percent must be between 0 and 100"})
+			return
+		}
+		updates["cancellation_compensation_percent"] = *body.CancellationCompensationPercent
+	}
+
 	if len(updates) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"message": "error", "error": "no fields to update"})
 		return
@@ -741,6 +770,10 @@ func UpdateSystemSettings(c *gin.Context) {
 		"app_fee_percentage":               updated.AppFeePercentage,
 		"referral_discount_percentage":     updated.ReferralDiscountPercentage,
 		"referral_reward_amount":           updated.ReferralRewardAmount,
+
+		"cancellation_rule_enabled":          updated.CancellationRuleEnabled,
+		"cancellation_window_hours":          updated.CancellationWindowHours,
+		"cancellation_compensation_percent":  updated.CancellationCompensationPercent,
 	}})
 }
 

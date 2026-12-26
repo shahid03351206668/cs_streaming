@@ -67,12 +67,22 @@ func (s *Service) SettleDisputeSplit(contractID, adminID, note string, clientPer
 		return s.settleForClient(contractID, adminID, note, false, &pool, &payment)
 	}
 
+	if err := s.refundAndPay(&payment, &escrow, &contract, adminID, note, clientAmt, freelancerAmt); err != nil {
+		return "", err
+	}
+	return PayoutSplit, nil
+}
+
+// refundAndPay refunds clientAmt to the client and transfers freelancerAmt to the freelancer from
+// the same held payment; whatever is left stays with the platform. Safe to call again after a
+// partial failure: a refund already made for this payment is not repeated.
+func (s *Service) refundAndPay(payment *models.PaymentTransactionV3, escrow *models.EscrowTransactionV3, contract *models.Contract, adminID, note string, clientAmt, freelancerAmt decimal.Decimal) error {
 	var freelancer models.User
 	if err := s.db.First(&freelancer, "id = ?", escrow.UserID).Error; err != nil {
-		return "", fmt.Errorf("freelancer not found: %w", err)
+		return fmt.Errorf("freelancer not found: %w", err)
 	}
 	if freelancer.StripeConnectAccountID == "" {
-		return "", errors.New("freelancer has no stripe account to receive the payment")
+		return errors.New("freelancer has no stripe account to receive the payment")
 	}
 
 	// Block anything else from touching the escrow while the refund is made.
@@ -80,10 +90,10 @@ func (s *Service) SettleDisputeSplit(contractID, adminID, note string, clientPer
 		Where("id = ? AND status = ?", escrow.ID, escrowHeld).
 		Update("status", escrowRefunding)
 	if claim.Error != nil {
-		return "", claim.Error
+		return claim.Error
 	}
 	if claim.RowsAffected == 0 {
-		return "", ErrRefundStateChanged
+		return ErrRefundStateChanged
 	}
 	back := func() {
 		s.db.Model(&models.EscrowTransactionV3{}).
@@ -100,11 +110,11 @@ func (s *Service) SettleDisputeSplit(contractID, adminID, note string, clientPer
 		ref, err := refund.New(params)
 		if err != nil {
 			back()
-			return "", fmt.Errorf("stripe refund failed: %w", err)
+			return fmt.Errorf("stripe refund failed: %w", err)
 		}
 		now := time.Now()
 		// The payment's own status stays as it is; releasing the freelancer's share completes it.
-		if err := s.db.Model(&payment).Updates(map[string]any{
+		if err := s.db.Model(payment).Updates(map[string]any{
 			"refunded_amount":      clientAmt,
 			"stripe_refund_id":     ref.ID,
 			"refunded_by_admin_id": adminID,
@@ -112,16 +122,16 @@ func (s *Service) SettleDisputeSplit(contractID, adminID, note string, clientPer
 			"refunded_at":          &now,
 		}).Error; err != nil {
 			back()
-			return "", fmt.Errorf("refunded on stripe (refund %s) but failed to record it: %w", ref.ID, err)
+			return fmt.Errorf("refunded on stripe (refund %s) but failed to record it: %w", ref.ID, err)
 		}
 	}
 	back()
 
 	// Pay the freelancer's share; releaseEscrow only reads Amount for the transfer.
-	partial := escrow
+	partial := *escrow
 	partial.Amount = freelancerAmt
-	if err := s.releaseHeld(&partial, &contract, adminID, note); err != nil {
-		return "", fmt.Errorf("the client's share was refunded but paying the freelancer failed (retry to finish): %w", err)
+	if err := s.releaseHeld(&partial, contract, adminID, note); err != nil {
+		return fmt.Errorf("the client's share was refunded but paying the freelancer failed (retry to finish): %w", err)
 	}
-	return PayoutSplit, nil
+	return nil
 }

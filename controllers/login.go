@@ -266,6 +266,10 @@ func LoginControllerV1(c *gin.Context) {
 		return
 	}
 
+	if refuseSuspended(c, user, http.StatusForbidden) {
+		return
+	}
+
 	provisionStripeAccount(user, c.ClientIP())
 
 	tokens, err := lib.GenerateAuthTokens(user.ID, 5)
@@ -356,6 +360,10 @@ func LoginController(c *gin.Context) {
 		return
 	}
 
+	if refuseSuspended(c, user, http.StatusForbidden) {
+		return
+	}
+
 	provisionStripeAccount(user, c.ClientIP())
 
 	tokens, err := lib.GenerateAuthTokens(user.ID, 0)
@@ -414,6 +422,10 @@ func GetUserAuthToken(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{
 			"error": "This account has been Deleted",
 		})
+		return
+	}
+
+	if refuseSuspended(c, user, http.StatusForbidden) {
 		return
 	}
 
@@ -486,6 +498,10 @@ func RefreshTokenController(c *gin.Context) {
 			"error":   "This account has been Deleted",
 			"message": "Please login again",
 		})
+		return
+	}
+
+	if refuseSuspended(c, user, http.StatusUnauthorized) {
 		return
 	}
 

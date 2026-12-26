@@ -129,6 +129,8 @@ func ApplyMigrations() error {
 		&models.JobReport{},
 		&models.Notification{},
 		&models.UserBlock{},
+		&models.UserStrike{},
+		&models.ContractCancellation{},
 	}
 
 	if err := DB.AutoMigrate(modelsToMigrate...); err != nil {

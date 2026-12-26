@@ -26,6 +26,9 @@ type User struct {
 	DateOfBirth            *time.Time `gorm:"column:dob" json:"dob"`
 	Password               string     `json:"-"`
 	Disabled               bool       `gorm:"default:false;column:disabled" json:"disabled"`
+	// Suspended is set after MaxStrikes late cancellations; an admin restores the account.
+	Suspended   bool       `gorm:"default:false" json:"suspended"`
+	SuspendedAt *time.Time `json:"suspended_at,omitempty"`
 	PhoneNumber            string     `gorm:"column:phone_number" json:"phone_number"`
 	PhoneVerified          bool       `gorm:"default:false;column:phone_verified" json:"phone_verified"`
 	EmailVerified          bool       `gorm:"default:false;column:email_verified" json:"email_verified"`

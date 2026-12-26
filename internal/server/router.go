@@ -9,6 +9,7 @@ import (
 	"tasksy/internal/modules/job"
 	"tasksy/internal/modules/notifications"
 	"tasksy/internal/modules/payments"
+	"tasksy/internal/modules/cancellation"
 	paymentsv3 "tasksy/internal/modules/payments-v3"
 	"tasksy/internal/modules/promotions"
 	"tasksy/internal/modules/referrals"
@@ -98,6 +99,7 @@ func MakeRouter(db *gorm.DB, appConfig *config.Config, fcmClient *fcm.FCMClient,
 	stripe.Key = appConfig.Stripe.SecretKey
 
 	paymentV3Service := paymentsv3.NewService(db)
+	cancellationHandler := cancellation.NewHandler(cancellation.NewService(db, paymentV3Service, notifService))
 	paymentV3Handler := paymentsv3.NewHandler(appConfig, paymentV3Service)
 
 	router.POST("/api/v3/webhooks/stripe/payment", paymentV3Handler.HandleStripeWebhookV3)
@@ -191,6 +193,8 @@ func MakeRouter(db *gorm.DB, appConfig *config.Config, fcmClient *fcm.FCMClient,
 		adminRoutes.DELETE("/users/:id", controllers.AdminDeleteUserController)
 		adminRoutes.PUT("/users/:id/password", controllers.AdminChangeUserPasswordController)
 		adminRoutes.GET("/users/:id/wallet", controllers.AdminUserWalletController)
+		adminRoutes.GET("/users/:id/strikes", cancellationHandler.AdminUserStrikes)
+		adminRoutes.POST("/users/:id/restore", cancellationHandler.AdminRestoreUser)
 		adminRoutes.GET("/logs", controllers.AdminListLogsController)
 		adminRoutes.GET("/jobs", controllers.AdminListJobsController)
 		adminRoutes.GET("/jobs/:id", controllers.AdminGetJobDetailController)
@@ -339,6 +343,8 @@ func MakeRouter(db *gorm.DB, appConfig *config.Config, fcmClient *fcm.FCMClient,
 
 		protected.GET("/api/contracts/list", controllers.GetContracts)
 		protected.POST("/api/contracts/:id/complete", controllers.CompleteContract)
+		protected.GET("/api/contracts/:id/cancel-preview", cancellationHandler.Preview)
+		protected.POST("/api/contracts/:id/cancel", cancellationHandler.Cancel)
 		protected.POST("/api/contracts/:id/review", controllers.AddReview)
 	}
 

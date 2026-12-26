@@ -29,6 +29,12 @@ type SystemSettings struct {
 	AppFeePercentage               float64 `gorm:"type:decimal(5,2);default:0" json:"app_fee_percentage"`
 	ReferralDiscountPercentage     float64 `gorm:"type:decimal(5,2);default:0" json:"referral_discount_percentage"`
 	ReferralRewardAmount           int64   `gorm:"default:0" json:"referral_reward_amount"`
+
+	// Late-cancellation rule: strikes and fees apply when a contract is cancelled within
+	// CancellationWindowHours of the proposed start (or after it).
+	CancellationRuleEnabled         bool    `gorm:"default:true" json:"cancellation_rule_enabled"`
+	CancellationWindowHours         float64 `gorm:"default:1" json:"cancellation_window_hours"`
+	CancellationCompensationPercent float64 `gorm:"type:decimal(5,2);default:0" json:"cancellation_compensation_percent"`
 }
 
 func (SystemSettings) TableName() string {

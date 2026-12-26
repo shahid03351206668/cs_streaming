@@ -119,6 +119,10 @@ func GoogleSignInFirebaseController(c *gin.Context) {
 		return
 	}
 
+	if refuseSuspended(c, user, http.StatusForbidden) {
+		return
+	}
+
 	provisionStripeAccount(user, c.ClientIP())
 
 	tokens, err := lib.GenerateAuthTokens(user.ID, 0)
