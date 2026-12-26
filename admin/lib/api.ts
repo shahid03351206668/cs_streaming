@@ -329,6 +329,9 @@ export interface SystemSettings {
   app_fee_percentage: number;
   referral_discount_percentage: number;
   referral_reward_amount: number;
+  cancellation_rule_enabled: boolean;
+  cancellation_window_hours: number;
+  cancellation_compensation_percent: number;
 }
 
 export const getSystemSettings = () =>
@@ -336,6 +339,34 @@ export const getSystemSettings = () =>
 
 export const updateSystemSettings = (data: Partial<SystemSettings>) =>
   api.put<{ data: SystemSettings }>("/api/v1/admin/settings", data);
+
+// Strikes (late contract cancellations)
+export interface UserStrike {
+  id: string;
+  contract_id: string;
+  contract_title: string | null;
+  role: "client" | "freelancer";
+  reason_code: string;
+  reason_text: string;
+  created_at: string;
+  cleared_at: string | null;
+}
+
+export interface UserStrikeSummary {
+  suspended: boolean;
+  suspended_at: string | null;
+  strikes_max: number;
+  strikes_used: number;
+  strikes_left: number;
+  strikes: UserStrike[];
+}
+
+export const adminGetUserStrikes = (userId: string) =>
+  api.get<UserStrikeSummary>(`/api/v1/admin/users/${userId}/strikes`);
+
+/** Lifts the suspension and clears active strikes (kept in the history). */
+export const adminRestoreUser = (userId: string) =>
+  api.post<{ message: string; strikes_left: number }>(`/api/v1/admin/users/${userId}/restore`);
 
 // Banks
 export interface Bank {

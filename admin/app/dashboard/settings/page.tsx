@@ -5,6 +5,7 @@ import { Loader2, Save } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import {
   Card,
   CardContent,
@@ -22,7 +23,12 @@ const defaultSettings: Omit<SystemSettings, "id"> = {
   app_fee_percentage: 0,
   referral_discount_percentage: 0,
   referral_reward_amount: 0,
+  cancellation_rule_enabled: true,
+  cancellation_window_hours: 1,
+  cancellation_compensation_percent: 0,
 };
+
+type NumKey = Exclude<keyof typeof defaultSettings, "cancellation_rule_enabled">;
 
 export default function SettingsPage() {
   const [settings, setSettings] = useState(defaultSettings);
@@ -57,14 +63,14 @@ export default function SettingsPage() {
     }
   };
 
-  const POUND_FIELDS: Array<keyof typeof defaultSettings> = [
+  const POUND_FIELDS: NumKey[] = [
     "application_fee_amount",
     "referral_reward_amount",
   ];
 
   const numField = (
     label: string,
-    key: keyof typeof defaultSettings,
+    key: NumKey,
     hint?: string
   ) => {
     const isPound = POUND_FIELDS.includes(key);
@@ -170,6 +176,48 @@ export default function SettingsPage() {
                 "referral_reward_amount",
                 "Reward credited to the referrer's wallet in pounds (e.g. 5.00 = £5.00)."
               )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Late Cancellation Rule</CardTitle>
+              <CardDescription>
+                A client or freelancer who cancels an active contract close to the proposed start time
+                (or after it) gets a strike, and three strikes suspend the account. The client&apos;s
+                refund keeps the commission and app fee. When the client cancels late, the freelancer is
+                compensated with a share of the job amount. When this rule is off, cancelling is free:
+                no strikes, and the client is refunded in full.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex items-center justify-between rounded-lg border p-3">
+                <div>
+                  <Label htmlFor="cancellation_rule_enabled">Enable late cancellation rule</Label>
+                  <p className="text-xs text-muted-foreground">
+                    Strikes and fees apply to late cancellations.
+                  </p>
+                </div>
+                <Switch
+                  id="cancellation_rule_enabled"
+                  checked={settings.cancellation_rule_enabled}
+                  onCheckedChange={(v) =>
+                    setSettings((s) => ({ ...s, cancellation_rule_enabled: v }))
+                  }
+                />
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                {numField(
+                  "Cancellation Window (hours)",
+                  "cancellation_window_hours",
+                  "A cancel this many hours before the proposed start, or later, is late (e.g. 1)."
+                )}
+                {numField(
+                  "Freelancer Compensation (%)",
+                  "cancellation_compensation_percent",
+                  "When the client cancels late: this % of the job amount is paid to the freelancer."
+                )}
+              </div>
             </CardContent>
           </Card>
 

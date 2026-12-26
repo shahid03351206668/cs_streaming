@@ -15,7 +15,8 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { DataPagination } from "@/components/ui/data-pagination";
-import api from "@/lib/api";
+import api, { adminRestoreUser } from "@/lib/api";
+import { useToast } from "@/components/ui/use-toast";
 
 interface UserRecord {
   id: string;
@@ -24,6 +25,7 @@ interface UserRecord {
   email: string;
   phone_number: string;
   disabled: boolean;
+  suspended?: boolean;
   email_verified: boolean;
   phone_verified: boolean;
   created_at: string;
@@ -38,6 +40,8 @@ interface PaginatedMeta {
 
 export default function UsersPage() {
   const router = useRouter();
+  const { toast } = useToast();
+  const [restoringId, setRestoringId] = useState<string | null>(null);
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [meta, setMeta] = useState<PaginatedMeta>({ total: 0, page: 1, limit: 10, total_pages: 0 });
   const [loading, setLoading] = useState(true);
@@ -78,6 +82,20 @@ export default function UsersPage() {
   useEffect(() => {
     setPage(1);
   }, [search, statusFilter, emailVerifiedFilter, phoneVerifiedFilter, fromDate, toDate, pageSize]);
+
+  const restore = async (user: UserRecord) => {
+    if (!window.confirm(`Restore ${user.first_name} ${user.last_name}? This lifts the suspension and gives them 3 new strikes.`)) return;
+    setRestoringId(user.id);
+    try {
+      await adminRestoreUser(user.id);
+      toast({ title: "Account restored", description: "The user can log in again and has 3 free strikes." });
+      fetchUsers();
+    } catch {
+      toast({ variant: "destructive", title: "Error", description: "Could not restore the account." });
+    } finally {
+      setRestoringId(null);
+    }
+  };
 
   const clearFilters = () => {
     setSearch("");
@@ -140,6 +158,7 @@ export default function UsersPage() {
                 <SelectItem value="all">All Statuses</SelectItem>
                 <SelectItem value="active">Active</SelectItem>
                 <SelectItem value="disabled">Disabled</SelectItem>
+                <SelectItem value="suspended">Suspended</SelectItem>
               </SelectContent>
             </Select>
 
@@ -229,15 +248,29 @@ export default function UsersPage() {
                     <TableCell className="text-muted-foreground">{user.email}</TableCell>
                     <TableCell className="text-muted-foreground">{user.phone_number || "—"}</TableCell>
                     <TableCell>
-                      <Badge variant={user.disabled ? "destructive" : "default"}>
-                        {user.disabled ? "Disabled" : "Active"}
-                      </Badge>
+                      <div className="flex items-center gap-1">
+                        <Badge variant={user.disabled ? "destructive" : "default"}>
+                          {user.disabled ? "Disabled" : "Active"}
+                        </Badge>
+                        {user.suspended && <Badge variant="destructive">Suspended</Badge>}
+                      </div>
                     </TableCell>
                     <TableCell className="text-muted-foreground text-sm">
                       {new Date(user.created_at).toLocaleDateString()}
                     </TableCell>
                     <TableCell>
-                      <Wallet className="h-4 w-4 text-muted-foreground" />
+                      {user.suspended ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={restoringId === user.id}
+                          onClick={(e) => { e.stopPropagation(); restore(user); }}
+                        >
+                          Restore
+                        </Button>
+                      ) : (
+                        <Wallet className="h-4 w-4 text-muted-foreground" />
+                      )}
                     </TableCell>
                   </TableRow>
                 ))

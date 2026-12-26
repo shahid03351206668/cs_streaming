@@ -24,7 +24,10 @@ import {
 } from "@/components/ui/dialog";
 import { DataPagination } from "@/components/ui/data-pagination";
 import { useToast } from "@/components/ui/use-toast";
-import api, { adminUpdateUser, adminChangeUserPassword } from "@/lib/api";
+import api, {
+  adminUpdateUser, adminChangeUserPassword, adminGetUserStrikes, adminRestoreUser,
+  type UserStrikeSummary,
+} from "@/lib/api";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -39,6 +42,7 @@ interface UserProfile {
   phone_verified: boolean;
   identity_verified: boolean;
   disabled: boolean;
+  suspended?: boolean;
   wallet_balance: number;
   referral_reward_balance: number;
   created_at: string;
@@ -109,6 +113,8 @@ export default function UserDetailPage() {
 
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<UserProfile | null>(null);
+  const [strikes, setStrikes] = useState<UserStrikeSummary | null>(null);
+  const [restoring, setRestoring] = useState(false);
   const [summary, setSummary] = useState<WalletSummary | null>(null);
   const [transactions, setTransactions] = useState<TxRow[]>([]);
   const [tab, setTab] = useState<Tab>("all");
@@ -131,8 +137,10 @@ export default function UserDetailPage() {
     Promise.all([
       api.get(`/api/v1/admin/users/${id}`),
       api.get(`/api/v1/admin/users/${id}/wallet`),
+      adminGetUserStrikes(id).then((r) => r.data).catch(() => null),
     ])
-      .then(([profileRes, walletRes]) => {
+      .then(([profileRes, walletRes, strikeData]) => {
+        setStrikes(strikeData);
         const profile = profileRes.data?.data ?? profileRes.data;
         setUser(profile);
         setSummary(walletRes.data.summary);
@@ -140,6 +148,20 @@ export default function UserDetailPage() {
       })
       .catch(console.error)
       .finally(() => setLoading(false));
+  };
+
+  const handleRestore = async () => {
+    if (!user || !window.confirm("Restore this account? This lifts the suspension and gives the user 3 new strikes.")) return;
+    setRestoring(true);
+    try {
+      await adminRestoreUser(id);
+      toast({ title: "Account restored", description: "The user can log in again and has 3 free strikes." });
+      fetchData();
+    } catch {
+      toast({ variant: "destructive", title: "Error", description: "Could not restore the account." });
+    } finally {
+      setRestoring(false);
+    }
   };
 
   useEffect(() => { fetchData(); }, [id]);
@@ -230,8 +252,15 @@ export default function UserDetailPage() {
             <Badge variant={user.disabled ? "destructive" : "default"}>
               {user.disabled ? "Disabled" : "Active"}
             </Badge>
+            {user.suspended && <Badge variant="destructive">Suspended</Badge>}
             {user.email_verified && <Badge variant="secondary">Email Verified</Badge>}
             {user.identity_verified && <Badge variant="secondary">ID Verified</Badge>}
+            {user.suspended && (
+              <Button size="sm" onClick={handleRestore} disabled={restoring} className="gap-2 bg-green-600 hover:bg-green-700 text-white">
+                {restoring && <Loader2 className="h-4 w-4 animate-spin" />}
+                Restore Account
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={openEdit} className="gap-2">
               <Pencil className="h-4 w-4" />
               Edit User
@@ -335,6 +364,71 @@ export default function UserDetailPage() {
                 <span className="font-semibold">{fmt(summary.total_referral_discounts)}</span>
               </div>
             </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Strikes */}
+      {!loading && strikes && (
+        <Card>
+          <CardHeader className="pb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <CardTitle className="text-base">Cancellation Strikes</CardTitle>
+              <div className="flex items-center gap-2">
+                <Badge variant={strikes.strikes_left === 0 ? "destructive" : "secondary"}>
+                  {strikes.strikes_left} of {strikes.strikes_max} strikes left
+                </Badge>
+                {strikes.suspended && <Badge variant="destructive">Suspended</Badge>}
+              </div>
+            </div>
+          </CardHeader>
+          <CardContent className="p-0">
+            {strikes.strikes.length === 0 ? (
+              <p className="text-sm text-muted-foreground py-6 text-center">
+                No strikes. This user has not cancelled a contract late.
+              </p>
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Date</TableHead>
+                    <TableHead>Contract</TableHead>
+                    <TableHead>Role</TableHead>
+                    <TableHead>Reason</TableHead>
+                    <TableHead>Status</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {strikes.strikes.map((s) => (
+                    <TableRow key={s.id}>
+                      <TableCell className="text-sm">
+                        {new Date(s.created_at).toLocaleString("en-GB", {
+                          day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+                        })}
+                      </TableCell>
+                      <TableCell>
+                        <p className="text-sm font-medium">{s.contract_title ?? "—"}</p>
+                        <p className="font-mono text-xs text-muted-foreground">{s.contract_id}</p>
+                      </TableCell>
+                      <TableCell className="capitalize text-sm">{s.role}</TableCell>
+                      <TableCell className="text-sm">
+                        <span className="capitalize">{s.reason_code.replace(/_/g, " ")}</span>
+                        {s.reason_text && (
+                          <p className="text-xs text-muted-foreground">{s.reason_text}</p>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        {s.cleared_at ? (
+                          <Badge variant="outline">Cleared</Badge>
+                        ) : (
+                          <Badge variant="destructive">Active</Badge>
+                        )}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
           </CardContent>
         </Card>
       )}
