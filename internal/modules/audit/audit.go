@@ -109,7 +109,7 @@ func build(db *gorm.DB, e Event) models.AuditEvent {
 	if row.ContractID != "" {
 		var c models.Contract
 		if err := db.Select("id", "title", "status", "client_id", "freelancer_id").First(&c, "id = ?", row.ContractID).Error; err == nil {
-			row.ContractTitle, row.ContractStatus = c.Title, c.Status
+			row.ContractTitle, row.ContractStatus = strings.TrimSpace(c.Title), c.Status
 			row.ClientID, row.FreelancerID = c.ClientID, c.FreelancerID
 		}
 		var p models.PaymentTransactionV3

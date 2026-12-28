@@ -187,7 +187,7 @@ function LogsContent() {
     user_id: params.get("user_id") ?? undefined,
   });
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(25);
+  const [pageSize, setPageSize] = useState(20);
 
   const filters = useCallback((): AuditFilters => ({
     search: search || undefined,
@@ -233,7 +233,7 @@ function LogsContent() {
   let lastDay = "";
 
   return (
-    <div className="space-y-5 max-w-5xl">
+    <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Audit Log</h1>
