@@ -82,7 +82,7 @@ func AuthMiddleware() gin.HandlerFunc {
 		if user.Suspended {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{
 				"code":  "account_suspended",
-				"error": "Your account has been suspended",
+				"error": "Your account has been suspended. Please contact info@tasksy.com for more information.",
 			})
 			return
 		}
