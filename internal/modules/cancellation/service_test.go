@@ -3,6 +3,8 @@ package cancellation
 import (
 	"testing"
 
+	"tasksy/models"
+
 	"github.com/shopspring/decimal"
 )
 
@@ -55,5 +57,18 @@ func TestNormalizeReason(t *testing.T) {
 	}
 	if reasonCodes[normalizeReason("emergancy")] {
 		t.Error("a mistyped reason must still be rejected")
+	}
+}
+
+func TestInProgress(t *testing.T) {
+	for _, ok := range []string{models.ContractStatusPending, models.ContractStatusActive} {
+		if !inProgress(ok) {
+			t.Errorf("%s should be cancellable", ok)
+		}
+	}
+	for _, no := range []string{models.ContractStatusCompleted, models.ContractStatusCancelled, models.ContractStatusDisputed, models.ContractStatusTerminated} {
+		if inProgress(no) {
+			t.Errorf("%s must not be cancellable", no)
+		}
 	}
 }

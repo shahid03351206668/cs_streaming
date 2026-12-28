@@ -25,7 +25,7 @@ import (
 var (
 	ErrNotFound  = errors.New("contract not found")
 	ErrNotParty  = errors.New("you are not a party to this contract")
-	ErrNotActive = errors.New("only an active contract can be cancelled")
+	ErrNotActive = errors.New("only a contract that is in progress can be cancelled")
 	ErrBadReason = errors.New("reason_code is not valid")
 )
 
@@ -128,6 +128,12 @@ func amounts(role string, late bool, gross, clientFees, compensatePercent decima
 	return refund, kept, comp
 }
 
+// inProgress reports whether a contract is still running. New contracts are created as "pending" and
+// stay that way until they finish (only a reopened dispute sets "active"), so both count as in progress.
+func inProgress(status string) bool {
+	return status == models.ContractStatusPending || status == models.ContractStatusActive
+}
+
 // normalizeReason treats a missing reason as "other"; a value that is given must still be one of the known codes.
 func normalizeReason(code string) string {
 	code = strings.TrimSpace(code)
@@ -182,7 +188,7 @@ func (s *Service) Preview(contractID, userID string) (*Preview, error) {
 	}
 	out := &Preview{StrikesUsed: used, StrikesMax: models.MaxStrikes}
 
-	if contract.Status != models.ContractStatusActive {
+	if !inProgress(contract.Status) {
 		reason := ErrNotActive.Error()
 		out.BlockedReason = &reason
 		return out, nil
@@ -246,7 +252,7 @@ func (s *Service) Cancel(contractID string, user models.User, reasonCode, reason
 	if user.ID != contract.ClientID && user.ID != contract.FreelancerID {
 		return nil, ErrNotParty
 	}
-	if contract.Status != models.ContractStatusActive {
+	if !inProgress(contract.Status) {
 		return nil, ErrNotActive
 	}
 
