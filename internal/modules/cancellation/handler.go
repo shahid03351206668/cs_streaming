@@ -2,6 +2,7 @@ package cancellation
 
 import (
 	"errors"
+	"io"
 	"net/http"
 	"time"
 
@@ -51,11 +52,12 @@ func (h *Handler) Preview(c *gin.Context) {
 func (h *Handler) Cancel(c *gin.Context) {
 	user := c.MustGet("user").(models.User)
 	var body struct {
-		ReasonCode string `json:"reason_code" binding:"required"`
+		ReasonCode string `json:"reason_code"`
 		ReasonText string `json:"reason_text"`
 	}
-	if err := c.ShouldBindJSON(&body); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"message": "error", "error": "reason_code is required"})
+	// The body is optional: a cancel with no reason is saved with the reason "other".
+	if err := c.ShouldBindJSON(&body); err != nil && !errors.Is(err, io.EOF) {
+		c.JSON(http.StatusBadRequest, gin.H{"message": "error", "error": "invalid request body"})
 		return
 	}
 	res, err := h.service.Cancel(c.Param("id"), user, body.ReasonCode, body.ReasonText)

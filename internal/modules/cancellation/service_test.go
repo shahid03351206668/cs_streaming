@@ -45,3 +45,15 @@ func TestAmounts(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeReason(t *testing.T) {
+	if normalizeReason("") != "other" || normalizeReason("   ") != "other" {
+		t.Error("a missing reason should become other")
+	}
+	if normalizeReason("emergency") != "emergency" {
+		t.Error("a given reason must be kept")
+	}
+	if reasonCodes[normalizeReason("emergancy")] {
+		t.Error("a mistyped reason must still be rejected")
+	}
+}

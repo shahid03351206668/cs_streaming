@@ -127,6 +127,15 @@ func amounts(role string, late bool, gross, clientFees, compensatePercent decima
 	return refund, kept, comp
 }
 
+// normalizeReason treats a missing reason as "other"; a value that is given must still be one of the known codes.
+func normalizeReason(code string) string {
+	code = strings.TrimSpace(code)
+	if code == "" {
+		return "other"
+	}
+	return code
+}
+
 func (s *Service) activeStrikes(userID string) (int, error) {
 	var n int64
 	err := s.db.Model(&models.UserStrike{}).Where("user_id = ? AND cleared_at IS NULL", userID).Count(&n).Error
@@ -208,6 +217,7 @@ type Result struct {
 }
 
 func (s *Service) Cancel(contractID string, user models.User, reasonCode, reasonText string) (*Result, error) {
+	reasonCode = normalizeReason(reasonCode)
 	if !reasonCodes[reasonCode] {
 		return nil, ErrBadReason
 	}
