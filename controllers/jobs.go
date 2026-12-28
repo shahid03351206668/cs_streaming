@@ -895,11 +895,19 @@ func CompleteContract(c *gin.Context) {
 			}
 		}
 		contract.FreelancerCompleted = true
+		if contract.FreelancerCompletedAt == nil {
+			t := time.Now()
+			contract.FreelancerCompletedAt = &t
+		}
 
 	}
 
 	if isClient {
 		contract.ClientCompleted = true
+		if contract.ClientCompletedAt == nil {
+			t := time.Now()
+			contract.ClientCompletedAt = &t
+		}
 	}
 
 	statusMessage := "Marked as completed. Waiting for the other party."

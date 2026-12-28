@@ -1,6 +1,7 @@
 package user
 
 import (
+	"tasksy/internal/modules/cancellation"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -1126,7 +1127,9 @@ func (h *Handler) GetAuthProfile(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "success", "user": user, "reviews": reviews})
+	strikes := cancellation.UserStrikes(h.service.DB(), user.ID, user.Suspended)
+
+	c.JSON(http.StatusOK, gin.H{"message": "success", "user": user, "reviews": reviews, "strikes": strikes})
 }
 
 func (h *Handler) ChangePassword(c *gin.Context) {

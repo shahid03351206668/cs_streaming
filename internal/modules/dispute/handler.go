@@ -209,7 +209,12 @@ func (h *Handler) AdminGetDispute(c *gin.Context) {
 		return
 	}
 
-	c.JSON(http.StatusOK, gin.H{"message": "success", "data": dispute, "payment": payment})
+	timeline, err := h.service.ContractTimeline(dispute.ContractID)
+	if err != nil {
+		timeline = nil // the page still works without it
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "success", "data": dispute, "payment": payment, "timeline": timeline})
 }
 
 // AdminGetDisputeChat shows an admin the conversation between the two parties.

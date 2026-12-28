@@ -173,6 +173,9 @@ type Contract struct {
 	ClientCompleted     bool       `gorm:"default:false" json:"client_completed"`
 	FreelancerCompleted bool       `gorm:"default:false" json:"freelancer_completed"`
 	CompletedAt         *time.Time `json:"completed_at,omitempty"`
+	// When each side confirmed completion. Empty for contracts completed before these were recorded.
+	ClientCompletedAt     *time.Time `json:"client_completed_at,omitempty"`
+	FreelancerCompletedAt *time.Time `json:"freelancer_completed_at,omitempty"`
 
 	EscrowPaymentIntentID string `gorm:"type:varchar(100)" json:"escrow_payment_intent_id,omitempty"`
 	EscrowStatus          string `gorm:"type:varchar(20);default:'pending'" json:"escrow_status"`

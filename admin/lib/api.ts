@@ -602,8 +602,19 @@ export const adminListDisputes = (params: {
   );
 };
 
+export interface TimelineStep {
+  key: string;
+  label: string;
+  done: boolean;
+  /** When it happened; empty if not reached yet, or it happened before times were recorded. */
+  at: string | null;
+  note: string;
+}
+
 export const adminGetDispute = (id: string) =>
-  api.get<{ message: string; data: Dispute; payment: DisputePayment }>(`/api/v1/admin/disputes/${id}`);
+  api.get<{ message: string; data: Dispute; payment: DisputePayment; timeline: TimelineStep[] | null }>(
+    `/api/v1/admin/disputes/${id}`
+  );
 
 export interface ResolveDisputeParams {
   resolution: string;

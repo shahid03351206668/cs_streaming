@@ -645,6 +645,9 @@ func (s *Service) LookupUserByContact(email, phone string) (*models.User, error)
 	return &user, nil
 }
 
+// DB exposes the database handle for read-only helpers that live in other packages.
+func (s *Service) DB() *gorm.DB { return s.db }
+
 func (s *Service) GetProfileReviews(user *models.User) ([]models.Review, error) {
 	var reviews []models.Review
 	err := s.db.Where("target_id = ?", user.ID).

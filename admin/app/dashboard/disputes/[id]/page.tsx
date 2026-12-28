@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft, CheckCircle, Clock, User, FileText, Loader2,
-  Paperclip, Download, Image, File as FileIcon, Wallet, Users, MessageSquare,
+  Paperclip, Download, Image, File as FileIcon, Wallet, Users, MessageSquare, Check,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,7 +20,7 @@ import { useToast } from "@/components/ui/use-toast";
 import {
   adminGetDispute, adminResolveDispute, adminRefundDispute, adminSplitDispute,
   type Dispute, type DisputeStatus, type DisputeAttachment, type DisputePayment,
-  type DisputeUser, type DisputeComment,
+  type DisputeUser, type DisputeComment, type TimelineStep,
 } from "@/lib/api";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -126,6 +126,83 @@ function AttachmentItem({ file }: { file: DisputeAttachment }) {
   );
 }
 
+const stepTime = (t: string) =>
+  new Date(t).toLocaleString("en-GB", {
+    day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit",
+  });
+
+function ContractTimeline({ steps, cancelled }: { steps: TimelineStep[]; cancelled: boolean }) {
+  if (steps.length === 0) return null;
+  const current = steps.findIndex((s) => !s.done); // the next thing waiting to happen
+
+  const when = (s: TimelineStep) =>
+    s.done ? (s.at ? stepTime(s.at) : "Time not recorded") : cancelled ? "Not reached" : "Waiting";
+
+  const circle = (s: TimelineStep, i: number) =>
+    s.done ? (
+      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm">
+        <Check className="h-4 w-4" strokeWidth={3} />
+      </span>
+    ) : i === current && !cancelled ? (
+      <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-sky-500 bg-white">
+        <span className="h-2.5 w-2.5 rounded-full bg-sky-500" />
+      </span>
+    ) : (
+      <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-slate-200 bg-white">
+        <span className="h-2 w-2 rounded-full bg-slate-300" />
+      </span>
+    );
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base flex items-center gap-2">
+          <Clock className="h-4 w-4" /> Contract Timeline
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        {/* Wide screens: one row */}
+        <ol className="hidden md:grid" style={{ gridTemplateColumns: `repeat(${steps.length}, minmax(0, 1fr))` }}>
+          {steps.map((s, i) => (
+            <li key={s.key} className="relative flex flex-col items-center text-center px-2">
+              {i > 0 && (
+                <span
+                  className={`absolute top-[18px] right-1/2 h-0.5 w-full ${s.done ? "bg-emerald-500" : "bg-slate-200"}`}
+                />
+              )}
+              <span className="relative z-10">{circle(s, i)}</span>
+              <p className={`mt-3 text-sm font-semibold ${s.done ? "text-slate-900" : "text-slate-400"}`}>{s.label}</p>
+              <p className={`mt-0.5 text-xs ${s.done ? "text-slate-600" : "text-slate-400"}`}>{when(s)}</p>
+              {s.done && s.note && <p className="mt-0.5 text-xs text-muted-foreground">{s.note}</p>}
+            </li>
+          ))}
+        </ol>
+
+        {/* Narrow screens: a list */}
+        <ol className="md:hidden space-y-0">
+          {steps.map((s, i) => (
+            <li key={s.key} className="relative flex gap-3 pb-5 last:pb-0">
+              {i < steps.length - 1 && (
+                <span className={`absolute left-[17px] top-9 bottom-0 w-0.5 ${steps[i + 1].done ? "bg-emerald-500" : "bg-slate-200"}`} />
+              )}
+              <span className="relative z-10">{circle(s, i)}</span>
+              <div>
+                <p className={`text-sm font-semibold ${s.done ? "text-slate-900" : "text-slate-400"}`}>{s.label}</p>
+                <p className={`text-xs ${s.done ? "text-slate-600" : "text-slate-400"}`}>{when(s)}</p>
+                {s.done && s.note && <p className="text-xs text-muted-foreground">{s.note}</p>}
+              </div>
+            </li>
+          ))}
+        </ol>
+
+        {cancelled && (
+          <p className="mt-4 text-xs text-muted-foreground text-center">This contract was cancelled before it was completed.</p>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
 function Avatar({ user }: { user?: DisputeUser }) {
   if (user?.profile_photo) {
     // eslint-disable-next-line @next/next/no-img-element
@@ -217,6 +294,7 @@ export default function DisputeDetailPage() {
 
   const [dispute, setDispute] = useState<Dispute | null>(null);
   const [payment, setPayment] = useState<DisputePayment | null>(null);
+  const [timeline, setTimeline] = useState<TimelineStep[]>([]);
   const [loading, setLoading] = useState(true);
 
   const [resolveOpen, setResolveOpen] = useState(false);
@@ -233,6 +311,7 @@ export default function DisputeDetailPage() {
       .then((res) => {
         setDispute(res.data.data);
         setPayment(res.data.payment ?? null);
+        setTimeline(res.data.timeline ?? []);
       })
       .catch(console.error)
       .finally(() => setLoading(false));
@@ -436,6 +515,8 @@ export default function DisputeDetailPage() {
               )}
             </div>
           </div>
+
+          <ContractTimeline steps={timeline} cancelled={dispute.contract?.status === "cancelled"} />
 
           {/* Main grid */}
           <div className="grid gap-4 lg:grid-cols-2">
