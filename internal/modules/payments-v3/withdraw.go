@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"tasksy/internal/modules/audit"
 	"time"
 
 	"tasksy/models"
@@ -227,6 +228,11 @@ func (s *Service) Withdraw(user *models.User, amount *float64, bankAccountID str
 	}
 
 	s.applyPayout(&withdrawal, p)
+	paidOut := withdrawal.Amount
+	audit.Record(s.db, audit.Event{
+		Type: "payout.requested", ActorID: user.ID, ActorRole: "user", PaymentID: withdrawal.ID,
+		StripeRef: p.ID, Amount: &paidOut, Currency: PaymentCurrency, Detail: "Status: " + string(p.Status),
+	})
 	return &withdrawal, nil
 }
 
@@ -312,6 +318,19 @@ func (s *Service) handlePayoutEventV3(event *stripe.Event) error {
 		return nil // payout not created through the withdraw flow
 	}
 
+	before := w.Status
 	s.applyPayout(&w, &p)
+	if before != string(p.Status) && (p.Status == stripe.PayoutStatusPaid || p.Status == stripe.PayoutStatusFailed) {
+		amount := w.Amount
+		eventType := "payout.paid"
+		detail := ""
+		if p.Status == stripe.PayoutStatusFailed {
+			eventType, detail = "payout.failed", p.FailureMessage
+		}
+		audit.Record(s.db, audit.Event{
+			Type: eventType, ActorRole: audit.ActorStripe, AgainstID: w.UserID, PaymentID: w.ID,
+			StripeRef: p.ID, Amount: &amount, Currency: PaymentCurrency, Detail: detail,
+		})
+	}
 	return nil
 }

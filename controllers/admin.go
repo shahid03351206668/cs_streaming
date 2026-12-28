@@ -1,9 +1,13 @@
 package controllers
 
 import (
+	"fmt"
 	"net/http"
+	"sort"
 	"strconv"
+	"strings"
 	"tasksy/db"
+	"tasksy/internal/modules/audit"
 	"tasksy/internal/modules/payments"
 	"tasksy/lib"
 	"tasksy/models"
@@ -318,6 +322,13 @@ func AdminUpdateUserController(c *gin.Context) {
 		return
 	}
 
+	if admin, ok := c.Get("user"); ok {
+		audit.Record(db.DB, audit.Event{
+			Type: "user.updated", ActorID: admin.(models.User).ID, ActorRole: "admin", AgainstID: user.ID,
+			Detail: "Changed: " + describeChanges(updates), Meta: updates,
+		})
+	}
+
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": user})
 }
 
@@ -342,6 +353,13 @@ func AdminChangeUserPasswordController(c *gin.Context) {
 	if err := db.DB.Model(&user).UpdateColumn("password", hashed).Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": "error", "error": err.Error()})
 		return
+	}
+
+	if admin, ok := c.Get("user"); ok {
+		audit.Record(db.DB, audit.Event{
+			Type: "user.updated", ActorID: admin.(models.User).ID, ActorRole: "admin", AgainstID: user.ID,
+			Detail: "The password was changed.",
+		})
 	}
 
 	c.JSON(http.StatusOK, gin.H{"message": "success"})
@@ -671,7 +689,6 @@ func GetSystemSettings(c *gin.Context) {
 		return
 	}
 
-
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{
 		"id":                               settings.ID,
 		"client_commission_percentage":     settings.ClientCommissionPercentage,
@@ -681,9 +698,9 @@ func GetSystemSettings(c *gin.Context) {
 		"referral_discount_percentage":     settings.ReferralDiscountPercentage,
 		"referral_reward_amount":           settings.ReferralRewardAmount,
 
-		"cancellation_rule_enabled":          settings.CancellationRuleEnabled,
-		"cancellation_window_hours":          settings.CancellationWindowHours,
-		"cancellation_compensation_percent":  settings.CancellationCompensationPercent,
+		"cancellation_rule_enabled":         settings.CancellationRuleEnabled,
+		"cancellation_window_hours":         settings.CancellationWindowHours,
+		"cancellation_compensation_percent": settings.CancellationCompensationPercent,
 	}})
 }
 
@@ -760,6 +777,13 @@ func UpdateSystemSettings(c *gin.Context) {
 	// Clear the in-process settings cache so payment calculations use the new rates immediately.
 	payments.InvalidateSettingsCache()
 
+	if admin, ok := c.Get("user"); ok {
+		audit.Record(db.DB, audit.Event{
+			Type: "settings.updated", ActorID: admin.(models.User).ID, ActorRole: "admin",
+			Detail: "Changed: " + describeChanges(updates), Meta: updates,
+		})
+	}
+
 	var updated models.SystemSettings
 	db.DB.FirstOrCreate(&updated, "id = ?", "system_settings")
 	c.JSON(http.StatusOK, gin.H{"message": "success", "data": gin.H{
@@ -771,9 +795,9 @@ func UpdateSystemSettings(c *gin.Context) {
 		"referral_discount_percentage":     updated.ReferralDiscountPercentage,
 		"referral_reward_amount":           updated.ReferralRewardAmount,
 
-		"cancellation_rule_enabled":          updated.CancellationRuleEnabled,
-		"cancellation_window_hours":          updated.CancellationWindowHours,
-		"cancellation_compensation_percent":  updated.CancellationCompensationPercent,
+		"cancellation_rule_enabled":         updated.CancellationRuleEnabled,
+		"cancellation_window_hours":         updated.CancellationWindowHours,
+		"cancellation_compensation_percent": updated.CancellationCompensationPercent,
 	}})
 }
 
@@ -882,4 +906,22 @@ func AdminDeleteBank(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"message": "success"})
+}
+
+// describeChanges lists the fields an admin changed and their new values, in a stable order.
+func describeChanges(updates map[string]interface{}) string {
+	keys := make([]string, 0, len(updates))
+	for k := range updates {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		v := updates[k]
+		if d, ok := v.(*decimal.Decimal); ok && d != nil {
+			v = d.String()
+		}
+		parts = append(parts, fmt.Sprintf("%s = %v", k, v))
+	}
+	return strings.Join(parts, ", ")
 }

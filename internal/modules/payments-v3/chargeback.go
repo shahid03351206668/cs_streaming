@@ -3,6 +3,7 @@ package paymentsv3
 import (
 	"encoding/json"
 	"errors"
+	"tasksy/internal/modules/audit"
 	"time"
 
 	"tasksy/models"
@@ -43,6 +44,11 @@ func (s *Service) handleChargebackOpenedV3(event *stripe.Event) error {
 	if err := s.db.Where("payment_transaction_id = ?", payment.ID).First(&escrow).Error; err != nil {
 		return err
 	}
+	chargeback := fromPence(d.Amount)
+	audit.Record(s.db, audit.Event{
+		Type: "payment.chargeback_opened", ActorRole: audit.ActorStripe, ContractID: payment.ContractID, PaymentID: payment.ID,
+		StripeRef: d.ID, Amount: &chargeback, Currency: payment.Currency, Detail: "Reason: " + string(d.Reason),
+	})
 	switch escrow.Status {
 	case escrowHeld:
 		return s.db.Model(&models.EscrowTransactionV3{}).
@@ -63,6 +69,11 @@ func (s *Service) handleChargebackClosedV3(event *stripe.Event) error {
 		return err
 	}
 
+	chargeback := fromPence(d.Amount)
+	audit.Record(s.db, audit.Event{
+		Type: "payment.chargeback_closed", ActorRole: audit.ActorStripe, ContractID: payment.ContractID, PaymentID: payment.ID,
+		StripeRef: d.ID, Amount: &chargeback, Currency: payment.Currency, Detail: "Result: " + string(d.Status),
+	})
 	if d.Status != stripe.DisputeStatusLost {
 		return s.db.Model(&models.EscrowTransactionV3{}).
 			Where("payment_transaction_id = ? AND status = ?", payment.ID, escrowChargeback).

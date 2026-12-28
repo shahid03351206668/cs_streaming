@@ -6,6 +6,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"tasksy/internal/modules/audit"
 	"time"
 
 	"tasksy/models"
@@ -132,7 +133,7 @@ func (s *Service) ReleaseContractFunds(contractID string) (int, error) {
 
 	released := 0
 	for i := range escrows {
-		ok, err := s.releaseEscrow(&escrows[i], &contract)
+		ok, err := s.releaseEscrow(&escrows[i], &contract, "")
 		if err != nil {
 			return released, err
 		}
@@ -250,7 +251,7 @@ func (s *Service) AdminReleaseEscrow(escrowID, adminID, note string) error {
 }
 
 func (s *Service) releaseHeld(escrow *models.EscrowTransactionV3, contract *models.Contract, adminID, note string) error {
-	ok, err := s.releaseEscrow(escrow, contract)
+	ok, err := s.releaseEscrow(escrow, contract, adminID)
 	if err != nil {
 		return err
 	}
@@ -281,7 +282,8 @@ func (s *Service) ReleaseForParty(contractID, requestingUserID string) (int, err
 }
 
 // held -> releasing -> released; the conditional claim and per-escrow idempotency key prevent a double payout.
-func (s *Service) releaseEscrow(e *models.EscrowTransactionV3, contract *models.Contract) (bool, error) {
+// by is the admin who ordered the release, or empty for the automatic release after the hold period.
+func (s *Service) releaseEscrow(e *models.EscrowTransactionV3, contract *models.Contract, by string) (bool, error) {
 	claim := s.db.Model(&models.EscrowTransactionV3{}).
 		Where("id = ? AND status = ?", e.ID, escrowHeld).
 		Update("status", escrowReleasing)
@@ -319,6 +321,7 @@ func (s *Service) releaseEscrow(e *models.EscrowTransactionV3, contract *models.
 		if err := s.markReleased(e.ID, e.PaymentTransactionID, existing); err != nil {
 			return false, fmt.Errorf("transfer %s exists but failed to record release: %w", existing, err)
 		}
+		s.auditRelease(e, contract, by, existing)
 		return true, nil
 	}
 
@@ -346,6 +349,7 @@ func (s *Service) releaseEscrow(e *models.EscrowTransactionV3, contract *models.
 			if err := s.markReleased(e.ID, e.PaymentTransactionID, tr.ID); err != nil {
 				return false, fmt.Errorf("transfer %s created but failed to record release: %w", tr.ID, err)
 			}
+			s.auditRelease(e, contract, by, tr.ID)
 			return true, nil
 		}
 
@@ -361,6 +365,23 @@ func (s *Service) releaseEscrow(e *models.EscrowTransactionV3, contract *models.
 		unclaim()
 		return false, fmt.Errorf("failed to create stripe transfer: %w", err)
 	}
+}
+
+func (s *Service) auditRelease(e *models.EscrowTransactionV3, contract *models.Contract, by, transferID string) {
+	amount := e.Amount
+	ev := audit.Event{
+		Type: "payment.released", ContractID: contract.ID, PaymentID: e.PaymentTransactionID,
+		StripeRef: transferID, Amount: &amount, Currency: e.Currency,
+		Meta: map[string]any{"escrow_id": e.ID},
+	}
+	if by == "" {
+		ev.ActorRole = audit.ActorSystem
+		ev.Detail = "Released automatically."
+	} else {
+		ev.ActorID, ev.ActorRole = by, "admin"
+		ev.Detail = "Released by an administrator."
+	}
+	audit.Record(s.db, ev)
 }
 
 // Stable per attempt so a timed-out call that Stripe completed can't pay twice.

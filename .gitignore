@@ -77,3 +77,6 @@ Thumbs.db
 # Media / Large assets
 # =============================================================================
 media/
+
+# The admin Logs page (audit trail) lives in a folder called logs
+!admin/app/dashboard/logs/

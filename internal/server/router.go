@@ -9,6 +9,7 @@ import (
 	"tasksy/internal/modules/job"
 	"tasksy/internal/modules/notifications"
 	"tasksy/internal/modules/payments"
+	"tasksy/internal/modules/audit"
 	"tasksy/internal/modules/cancellation"
 	paymentsv3 "tasksy/internal/modules/payments-v3"
 	"tasksy/internal/modules/promotions"
@@ -99,6 +100,7 @@ func MakeRouter(db *gorm.DB, appConfig *config.Config, fcmClient *fcm.FCMClient,
 	stripe.Key = appConfig.Stripe.SecretKey
 
 	paymentV3Service := paymentsv3.NewService(db)
+	auditHandler := audit.NewHandler(db)
 	cancellationHandler := cancellation.NewHandler(cancellation.NewService(db, paymentV3Service, notifService))
 	paymentV3Handler := paymentsv3.NewHandler(appConfig, paymentV3Service)
 
@@ -193,6 +195,8 @@ func MakeRouter(db *gorm.DB, appConfig *config.Config, fcmClient *fcm.FCMClient,
 		adminRoutes.DELETE("/users/:id", controllers.AdminDeleteUserController)
 		adminRoutes.PUT("/users/:id/password", controllers.AdminChangeUserPasswordController)
 		adminRoutes.GET("/users/:id/wallet", controllers.AdminUserWalletController)
+		adminRoutes.GET("/audit", auditHandler.List)
+		adminRoutes.GET("/audit/export", auditHandler.Export)
 		adminRoutes.GET("/users/:id/strikes", cancellationHandler.AdminUserStrikes)
 		adminRoutes.POST("/users/:id/restore", cancellationHandler.AdminRestoreUser)
 		adminRoutes.GET("/logs", controllers.AdminListLogsController)

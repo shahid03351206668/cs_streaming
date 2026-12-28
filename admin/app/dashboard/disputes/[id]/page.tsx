@@ -367,6 +367,14 @@ export default function DisputeDetailPage() {
             {loading ? <Skeleton className="h-4 w-64 mt-1 inline-block" /> : id}
           </p>
         </div>
+        {!loading && dispute && (
+          <Button
+            variant="outline"
+            onClick={() => router.push(`/dashboard/logs?dispute_id=${id}`)}
+          >
+            View audit log
+          </Button>
+        )}
         {!loading && dispute && dispute.status === "open" && (
           <Button
             onClick={openResolve}

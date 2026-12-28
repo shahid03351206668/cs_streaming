@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"strings"
+	"tasksy/internal/modules/audit"
 	"time"
 	"unicode/utf8"
 
@@ -203,6 +204,12 @@ func (s *Service) AddComment(disputeID, userID, text string, file *multipart.Fil
 		return nil, err
 	}
 
+	audit.Record(s.db, audit.Event{
+		Type: "dispute.comment_added", ActorID: userID, ActorRole: role,
+		ContractID: d.ContractID, DisputeID: d.ID, Detail: c.Type,
+		Meta: map[string]any{"comment_id": c.ID, "text": c.Text, "file_name": c.FileName, "url": c.URL, "media_type": c.MediaType},
+	})
+
 	go s.notifyComment(d, userID)
 
 	val := toCommentVal(c)
@@ -260,6 +267,12 @@ func (s *Service) DeleteComment(disputeID, commentID, userID string) error {
 		return err
 	}
 	s.deleteMedia(c.ObjectKey)
+	// The comment is gone from the dispute, but the audit log keeps what it said.
+	audit.Record(s.db, audit.Event{
+		Type: "dispute.comment_deleted", ActorID: userID,
+		ContractID: d.ContractID, DisputeID: d.ID, Detail: c.Type,
+		Meta: map[string]any{"comment_id": c.ID, "text": c.Text, "file_name": c.FileName, "url": c.URL, "media_type": c.MediaType},
+	})
 	return nil
 }
 

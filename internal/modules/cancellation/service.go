@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"tasksy/internal/modules/audit"
 	"time"
 
 	"tasksy/internal/modules/notifications"
@@ -318,6 +319,7 @@ func (s *Service) Cancel(contractID string, user models.User, reasonCode, reason
 	}
 	committed = true
 
+	s.auditCancel(&contract, p, user.ID, reasonCode, reasonText, used, suspended, compStatus)
 	s.notifyAfter(&contract, p, user.ID, used, suspended, compStatus)
 
 	res := &Result{
@@ -332,6 +334,45 @@ func (s *Service) Cancel(contractID string, user models.User, reasonCode, reason
 		res.Refund = &Refund{Amount: toFloat(p.refund), Currency: p.currency}
 	}
 	return res, nil
+}
+
+func (s *Service) auditCancel(contract *models.Contract, p *plan, userID, reasonCode, reasonText string, used int, suspended bool, compStatus string) {
+	detail := "Reason: " + strings.ReplaceAll(reasonCode, "_", " ") + "."
+	if p.late {
+		detail += " This was a late cancellation, so a strike was given."
+	} else {
+		detail += " Not a late cancellation."
+	}
+	if p.hasMoney {
+		detail += " Client refunded " + p.refund.StringFixed(2)
+		if p.kept.IsPositive() {
+			detail += ", platform kept " + p.kept.StringFixed(2)
+		}
+		if p.comp.IsPositive() {
+			detail += ", freelancer compensation " + p.comp.StringFixed(2) + " (" + compStatus + ")"
+		}
+		detail += "."
+	}
+	refund := p.refund
+	audit.Record(s.db, audit.Event{
+		Type: "contract.cancelled", ActorID: userID, ContractID: contract.ID, Amount: &refund, Currency: p.currency,
+		Detail: detail,
+		Meta: map[string]any{
+			"reason_code": reasonCode, "reason_text": reasonText, "late": p.late, "starts_at": p.startsAt,
+			"refund": p.refund.StringFixed(2), "platform_kept": p.kept.StringFixed(2),
+			"freelancer_compensation": p.comp.StringFixed(2), "compensation_status": compStatus,
+		},
+	})
+	if p.late {
+		audit.Record(s.db, audit.Event{
+			Type: "strike.issued", ActorID: userID, ContractID: contract.ID,
+			Detail: fmt.Sprintf("Strike %d of %d.", used, models.MaxStrikes),
+		})
+	}
+	if suspended {
+		audit.Record(s.db, audit.Event{Type: "account.suspended", ActorID: userID, ContractID: contract.ID,
+			Detail: "Account suspended: the user cannot log in until an admin restores it."})
+	}
 }
 
 // moneyMovedErr is used when Stripe has already been settled but saving the result failed.

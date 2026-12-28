@@ -3,6 +3,7 @@ package paymentsv3
 import (
 	"errors"
 	"fmt"
+	"tasksy/internal/modules/audit"
 	"time"
 
 	"tasksy/models"
@@ -21,6 +22,21 @@ var (
 )
 
 const escrowRefunding = "refunding"
+
+// auditRefund records a refund to the client in the audit log.
+func auditRefund(s *Service, payment *models.PaymentTransactionV3, adminID, refundID string, amount decimal.Decimal, reason string, reversedTransfer bool) {
+	ev := audit.Event{
+		Type: "payment.refunded", ContractID: payment.ContractID, PaymentID: payment.ID,
+		StripeRef: refundID, Amount: &amount, Currency: payment.Currency, Detail: reason,
+		Meta: map[string]any{"transfer_reversed": reversedTransfer},
+	}
+	if adminID != "" {
+		ev.ActorID, ev.ActorRole = adminID, "admin"
+	} else {
+		ev.ActorRole = audit.ActorSystem
+	}
+	audit.Record(s.db, ev)
+}
 
 // A nil amount refunds everything; a released escrow's transfer is reversed first, and if that fails nothing is refunded.
 func (s *Service) AdminRefundContract(contractID, adminID, reason string, amount *decimal.Decimal) (*models.PaymentTransactionV3, error) {
@@ -109,5 +125,6 @@ func (s *Service) AdminRefundContract(contractID, adminID, reason string, amount
 	}
 
 	s.db.First(&payment, "id = ?", payment.ID)
+	auditRefund(s, &payment, adminID, ref.ID, refundAmount, reason, wasReleased)
 	return &payment, nil
 }

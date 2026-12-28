@@ -340,6 +340,76 @@ export const getSystemSettings = () =>
 export const updateSystemSettings = (data: Partial<SystemSettings>) =>
   api.put<{ data: SystemSettings }>("/api/v1/admin/settings", data);
 
+// Audit log: the permanent, time-stamped record of disputes, payments and decisions
+export interface AuditEvent {
+  id: string;
+  created_at: string;
+  event_type: string;
+  category: string;
+  summary: string;
+  detail: string;
+  actor_id: string;
+  actor_name: string;
+  actor_role: string;
+  against_id: string;
+  against_name: string;
+  against_role: string;
+  client_id: string;
+  client_name: string;
+  freelancer_id: string;
+  freelancer_name: string;
+  contract_id: string;
+  contract_title: string;
+  contract_status: string;
+  dispute_id: string;
+  dispute_status: string;
+  payment_id: string;
+  stripe_ref: string;
+  amount: string | number | null;
+  payment_total: string | number | null;
+  currency: string;
+  payment_status: string;
+  escrow_status: string;
+  meta: string;
+}
+
+export interface AuditFilters {
+  search?: string;
+  category?: string;
+  event_type?: string;
+  contract_id?: string;
+  dispute_id?: string;
+  user_id?: string;
+  from_date?: string;
+  to_date?: string;
+}
+
+const auditParams = (f: AuditFilters) => {
+  const p = new URLSearchParams();
+  Object.entries(f).forEach(([k, v]) => { if (v) p.set(k, v); });
+  return p;
+};
+
+export const adminListAudit = (f: AuditFilters & { page: number; limit: number }) => {
+  const p = auditParams(f);
+  p.set("page", String(f.page));
+  p.set("limit", String(f.limit));
+  return api.get<{ data: AuditEvent[]; meta: { total: number; page: number; limit: number; total_pages: number } }>(
+    `/api/v1/admin/audit?${p.toString()}`
+  );
+};
+
+/** Downloads the filtered log as a CSV file (oldest first). */
+export const adminExportAudit = async (f: AuditFilters) => {
+  const res = await api.get(`/api/v1/admin/audit/export?${auditParams(f).toString()}`, { responseType: "blob" });
+  const url = URL.createObjectURL(res.data as Blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `tasksy-audit-log-${new Date().toISOString().slice(0, 10)}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
 // Strikes (late contract cancellations)
 export interface UserStrike {
   id: string;

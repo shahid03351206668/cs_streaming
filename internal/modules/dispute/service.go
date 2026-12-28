@@ -6,6 +6,7 @@ import (
 	"mime/multipart"
 	"path/filepath"
 	"strings"
+	"tasksy/internal/modules/audit"
 	"time"
 
 	"tasksy/internal/modules/notifications"
@@ -228,6 +229,20 @@ func (s *Service) CreateDispute(
 			}
 		}
 	}
+
+	attachmentNames := []string{}
+	{
+		var atts []models.File
+		s.db.Where("entity_id = ? AND entity_type = ?", dispute.ID, entityType).Find(&atts)
+		for _, a := range atts {
+			attachmentNames = append(attachmentNames, a.FileName)
+		}
+	}
+	audit.Record(s.db, audit.Event{
+		Type: "dispute.raised", ActorID: filedByID, ActorRole: filedByRole,
+		ContractID: contractID, DisputeID: dispute.ID, Detail: reason,
+		Meta: map[string]any{"description": description, "attachments": attachmentNames},
+	})
 
 	s.db.
 		Preload("FiledBy").
@@ -513,6 +528,20 @@ func (s *Service) resolve(id, resolvedByID, resolution, outcome string, refundFe
 		return nil, err
 	}
 
+	meta := map[string]any{"outcome": outcome, "payout_action": payoutAction, "remarks": resolution, "refund_fees": refundFees}
+	if amount != nil {
+		meta["custom_amount"] = amount.StringFixed(2)
+	}
+	if splitClientPercent != nil {
+		meta["client_percent"] = splitClientPercent.String()
+	}
+	audit.Record(s.db, audit.Event{
+		Type: "dispute.resolved", ActorID: resolvedByID, ActorRole: "admin",
+		ContractID: dispute.ContractID, DisputeID: dispute.ID,
+		Detail: decisionText(payoutAction, outcome) + " Admin remarks: " + resolution,
+		Meta:   meta,
+	})
+
 	s.db.
 		Preload("FiledBy").
 		Preload("Contract").
@@ -533,6 +562,25 @@ func (s *Service) resolve(id, resolvedByID, resolution, outcome string, refundFe
 	}()
 
 	return &dispute, nil
+}
+
+// decisionText says in plain words what an admin's decision did with the money.
+func decisionText(payoutAction, outcome string) string {
+	labels := map[string]string{
+		"refunded_in_full":        "The client was refunded in full.",
+		"refunded_excluding_fees": "The client was refunded the job amount; the fees were kept as a penalty.",
+		"refunded_custom_amount":  "The client was refunded a custom amount.",
+		"already_refunded":        "The client had already been refunded.",
+		"released_to_freelancer":  "The payment was released to the freelancer.",
+		"released_custom_amount":  "A custom amount was paid to the freelancer.",
+		"already_released":        "The payment had already been released to the freelancer.",
+		"split_payment":           "The payment was split between the client and the freelancer.",
+		"none":                    "No money moved; the contract was reopened.",
+	}
+	if l, ok := labels[payoutAction]; ok {
+		return l
+	}
+	return "Outcome: " + outcome + "."
 }
 
 func applyContractOutcome(tx *gorm.DB, dispute *models.Dispute, outcome string, now time.Time) error {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"tasksy/internal/modules/audit"
 	"time"
 
 	"tasksy/models"
@@ -644,7 +645,19 @@ func (s *Service) recordCharge(charge *stripe.Charge, eventID string) error {
 		return fmt.Errorf("failed to create v3 escrow: %w", err)
 	}
 
-	return tx.Commit().Error
+	if err := tx.Commit().Error; err != nil {
+		return err
+	}
+	audit.Record(s.db, audit.Event{
+		Type: "payment.received", ActorID: fromUserID, ActorRole: "client", ContractID: contract.ID,
+		PaymentID: transaction.ID, StripeRef: stripePaymentIntentID, Amount: &grossAmount, Currency: string(charge.Currency),
+		Detail: "Held in escrow until the job is completed.",
+		Meta: map[string]any{
+			"stripe_charge_id": charge.ID, "client_fees": clientFee.StringFixed(2), "freelancer_fees": freelancerFee.StringFixed(2),
+			"freelancer_receives": netAmount.StringFixed(2), "platform_earns": platformFee.StringFixed(2),
+		},
+	})
+	return nil
 }
 
 func (s *Service) handleTransferPaidV3(event *stripe.Event) error {

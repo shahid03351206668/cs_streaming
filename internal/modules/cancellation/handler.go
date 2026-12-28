@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"tasksy/internal/modules/audit"
 	"time"
 
 	paymentsv3 "tasksy/internal/modules/payments-v3"
@@ -149,5 +150,9 @@ func (h *Handler) AdminRestoreUser(c *gin.Context) {
 		c.JSON(http.StatusInternalServerError, gin.H{"message": "error", "error": err.Error()})
 		return
 	}
+	audit.Record(h.service.db, audit.Event{
+		Type: "account.restored", ActorID: admin.ID, ActorRole: "admin", AgainstID: userID,
+		Detail: "The suspension was lifted and the strikes were cleared (kept in the history).",
+	})
 	c.JSON(http.StatusOK, gin.H{"message": "account restored", "strikes_left": models.MaxStrikes})
 }

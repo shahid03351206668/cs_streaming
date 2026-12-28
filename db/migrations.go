@@ -131,6 +131,7 @@ func ApplyMigrations() error {
 		&models.UserBlock{},
 		&models.UserStrike{},
 		&models.ContractCancellation{},
+		&models.AuditEvent{},
 	}
 
 	if err := DB.AutoMigrate(modelsToMigrate...); err != nil {
@@ -139,6 +140,7 @@ func ApplyMigrations() error {
 	}
 
 	backfillDerivedColumns()
+	protectAuditLog()
 
 	applogger.Log.Info("database migrations applied successfully")
 	return nil
@@ -159,6 +161,27 @@ func backfillDerivedColumns() {
 	for _, stmt := range statements {
 		if err := DB.Exec(stmt).Error; err != nil {
 			applogger.Log.Error("backfill failed", zap.Error(err))
+		}
+	}
+}
+
+// protectAuditLog makes the audit log append-only at the database level: nothing, not even a bug
+// or a manual query by mistake, can edit or delete a row once it is written.
+func protectAuditLog() {
+	statements := []string{
+		`CREATE OR REPLACE FUNCTION audit_events_append_only() RETURNS trigger AS $$
+			BEGIN
+				RAISE EXCEPTION 'audit_events is append-only';
+			END;
+		$$ LANGUAGE plpgsql`,
+		`DROP TRIGGER IF EXISTS audit_events_no_change ON audit_events`,
+		`CREATE TRIGGER audit_events_no_change BEFORE UPDATE OR DELETE ON audit_events
+			FOR EACH ROW EXECUTE FUNCTION audit_events_append_only()`,
+	}
+	for _, stmt := range statements {
+		if err := DB.Exec(stmt).Error; err != nil {
+			applogger.Log.Error("could not protect the audit log", zap.Error(err))
+			return
 		}
 	}
 }

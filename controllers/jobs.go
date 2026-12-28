@@ -1,6 +1,8 @@
 package controllers
 
 import (
+	"github.com/shopspring/decimal"
+	"tasksy/internal/modules/audit"
 	"context"
 	"errors"
 	"fmt"
@@ -726,6 +728,12 @@ func CreateContract(c *gin.Context) {
 		return
 	}
 
+	audit.Record(&DB, audit.Event{
+		Type: "contract.created", ActorID: contract.ClientID, ActorRole: "client", ContractID: contract.ID,
+		Amount: func() *decimal.Decimal { d := decimal.NewFromFloat(contract.TotalAmount); return &d }(),
+		Detail: "Job amount before fees.",
+	})
+
 	DB.Model(&proposal.JobPost).Update("status", models.JobStatusInProgress)
 
 	// A payment made before the contract existed couldn't be recorded by the webhook, so record it now.
@@ -919,6 +927,15 @@ func CompleteContract(c *gin.Context) {
 	if err := tx.Commit().Error; err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to commit transaction"})
 		return
+	}
+
+	audit.Record(dbConn, audit.Event{
+		Type: "contract.completion_confirmed", ActorID: user.ID, ContractID: contract.ID,
+	})
+	if contract.ClientCompleted && contract.FreelancerCompleted {
+		audit.Record(dbConn, audit.Event{
+			Type: "contract.completed", ActorRole: audit.ActorSystem, ContractID: contract.ID,
+		})
 	}
 
 	// Funds are no longer released here. Once both sides have completed they stay in escrow for the release

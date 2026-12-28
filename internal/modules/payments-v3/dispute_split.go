@@ -124,6 +124,7 @@ func (s *Service) refundAndPay(payment *models.PaymentTransactionV3, escrow *mod
 			back()
 			return fmt.Errorf("refunded on stripe (refund %s) but failed to record it: %w", ref.ID, err)
 		}
+		auditRefund(s, payment, adminID, ref.ID, clientAmt, note, false)
 	}
 	back()
 
