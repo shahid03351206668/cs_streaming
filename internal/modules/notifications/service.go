@@ -1,10 +1,10 @@
 package notifications
 
 import (
-	"fmt"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math"
 	"strings"
 	"tasksy/models"
@@ -37,7 +37,6 @@ type UpsertPreferencesInput struct {
 	Longitude              *float64
 	CategoryIDs            *[]string
 }
-
 
 func (s *Service) defaultPreference(userID string) models.NotificationPreference {
 	return models.NotificationPreference{
@@ -523,10 +522,13 @@ func (s *Service) NotifyNewJobPostedToInterestedUsers(ctx context.Context, job *
 }
 
 // NotifyContractCancelled tells the other party that a contract was cancelled.
-func (s *Service) NotifyContractCancelled(ctx context.Context, recipientUserID, jobTitle, cancelledByRole, contractID, jobPostID string, compensation string) error {
+func (s *Service) NotifyContractCancelled(ctx context.Context, recipientUserID, jobTitle, cancelledByRole, contractID, jobPostID string, compensation string, jobReopened bool) error {
 	body := "The " + cancelledByRole + " has cancelled the contract for '" + jobTitle + "'."
 	if compensation != "" {
 		body += " You will receive " + compensation + " as compensation."
+	}
+	if jobReopened {
+		body += " Your job is open again, so you can hire someone else."
 	}
 	return s.notifyUser(
 		ctx,

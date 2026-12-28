@@ -72,3 +72,21 @@ func TestInProgress(t *testing.T) {
 		}
 	}
 }
+
+func TestJobStatusAfter(t *testing.T) {
+	cases := []struct {
+		role string
+		late bool
+		want string
+	}{
+		{"client", true, models.JobStatusCancelled},
+		{"client", false, models.JobStatusOpen},
+		{"freelancer", true, models.JobStatusOpen},
+		{"freelancer", false, models.JobStatusOpen},
+	}
+	for _, c := range cases {
+		if got := jobStatusAfter(c.role, c.late); got != c.want {
+			t.Errorf("%s late=%v: job becomes %q, want %q", c.role, c.late, got, c.want)
+		}
+	}
+}

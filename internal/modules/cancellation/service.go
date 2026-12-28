@@ -77,6 +77,8 @@ type plan struct {
 	comp     decimal.Decimal // paid to the freelancer
 
 	compPercent decimal.Decimal // the compensation setting in force, for the audit note
+
+	jobStatus string // what the job post becomes: open (hire someone else) or cancelled
 }
 
 func (s *Service) buildPlan(contract *models.Contract, userID string, now time.Time) (*plan, error) {
@@ -93,6 +95,7 @@ func (s *Service) buildPlan(contract *models.Contract, userID string, now time.T
 	r := s.loadRules()
 	p.compPercent = r.compensate
 	p.late = r.enabled && p.startsAt != nil && !now.Before(p.startsAt.Add(-r.window))
+	p.jobStatus = jobStatusAfter(p.role, p.late)
 
 	pay, err := s.payments.CancellationPayment(contract.ID)
 	if err != nil {
@@ -129,6 +132,16 @@ func amounts(role string, late bool, gross, clientFees, compensatePercent decima
 		refund = decimal.Zero
 	}
 	return refund, kept, comp
+}
+
+// jobStatusAfter says what happens to the job post when its contract is cancelled. A freelancer
+// walking away always reopens the job so the client can hire someone else. A client cancelling in
+// time also reopens it; a client cancelling late closes the job for good.
+func jobStatusAfter(role string, late bool) string {
+	if role == "client" && late {
+		return models.JobStatusCancelled
+	}
+	return models.JobStatusOpen
 }
 
 // inProgress reports whether a contract is still running. New contracts are created as "pending" and
@@ -178,6 +191,8 @@ type Preview struct {
 	Currency                 string     `json:"currency"`
 	KeptAmount               float64    `json:"kept_amount"`
 	CompensationToOtherParty float64    `json:"compensation_to_other_party"`
+	// JobStatusAfter is what happens to the job: "open" (it reopens for new proposals) or "cancelled".
+	JobStatusAfter string `json:"job_status_after"`
 }
 
 func (s *Service) Preview(contractID, userID string) (*Preview, error) {
@@ -208,6 +223,7 @@ func (s *Service) Preview(contractID, userID string) (*Preview, error) {
 	out.Currency = p.currency
 	out.KeptAmount = toFloat(p.kept)
 	out.CompensationToOtherParty = toFloat(p.comp)
+	out.JobStatusAfter = p.jobStatus
 	return out, nil
 }
 
@@ -223,6 +239,7 @@ type Result struct {
 	StrikesUsed    int     `json:"strikes_used"`
 	StrikesMax     int     `json:"strikes_max"`
 	Suspended      bool    `json:"suspended"`
+	JobStatus      string  `json:"job_status"`
 	Refund         *Refund `json:"refund,omitempty"`
 }
 
@@ -276,7 +293,16 @@ func (s *Service) Cancel(contractID string, user models.User, reasonCode, reason
 		return nil, s.moneyMovedErr(contract.ID, err)
 	}
 	if err := tx.Model(&models.JobPost{}).Where("id = ?", contract.JobPostID).
-		Update("status", models.JobStatusCancelled).Error; err != nil {
+		Update("status", p.jobStatus).Error; err != nil {
+		return nil, s.moneyMovedErr(contract.ID, err)
+	}
+	// The accepted proposal ends with the contract, so it can't be mistaken for the new hire.
+	proposalStatus := models.ProposalStatusRejected
+	if p.role == "freelancer" {
+		proposalStatus = models.ProposalStatusWithdrawn
+	}
+	if err := tx.Model(&models.Proposal{}).Where("id = ?", contract.ProposalID).
+		Update("status", proposalStatus).Error; err != nil {
 		return nil, s.moneyMovedErr(contract.ID, err)
 	}
 
@@ -338,6 +364,7 @@ func (s *Service) Cancel(contractID string, user models.User, reasonCode, reason
 		StrikesUsed:    used,
 		StrikesMax:     models.MaxStrikes,
 		Suspended:      suspended,
+		JobStatus:      p.jobStatus,
 	}
 	if p.role == "client" && p.hasMoney {
 		res.Refund = &Refund{Amount: toFloat(p.refund), Currency: p.currency}
@@ -359,6 +386,11 @@ func (s *Service) auditCancel(contract *models.Contract, p *plan, userID, reason
 	} else {
 		detail += " Cancelled in time, so no strike."
 	}
+	if p.jobStatus == models.JobStatusOpen {
+		detail += " The job was reopened for new proposals."
+	} else {
+		detail += " The job was closed."
+	}
 	if p.hasMoney {
 		detail += " Client refunded " + cur(p.refund) + "."
 		if p.kept.IsPositive() {
@@ -378,7 +410,7 @@ func (s *Service) auditCancel(contract *models.Contract, p *plan, userID, reason
 		Meta: map[string]any{
 			"reason_code": reasonCode, "reason_text": reasonText, "late": p.late, "starts_at": p.startsAt,
 			"refund": p.refund.StringFixed(2), "platform_kept": p.kept.StringFixed(2),
-			"freelancer_compensation": p.comp.StringFixed(2), "compensation_status": compStatus,
+			"freelancer_compensation": p.comp.StringFixed(2), "compensation_status": compStatus, "job_status_after": p.jobStatus,
 		},
 	})
 	if p.late {
@@ -415,7 +447,7 @@ func (s *Service) notifyAfter(contract *models.Contract, p *plan, cancellerID st
 		if p.comp.IsPositive() && compStatus == models.CompensationPaid {
 			comp = "£" + p.comp.StringFixed(2)
 		}
-		_ = s.notif.NotifyContractCancelled(ctx, other, contract.Title, p.role, contract.ID, contract.JobPostID, comp)
+		_ = s.notif.NotifyContractCancelled(ctx, other, contract.Title, p.role, contract.ID, contract.JobPostID, comp, p.role == "freelancer" && p.jobStatus == models.JobStatusOpen)
 		if p.late {
 			_ = s.notif.NotifyStrikeReceived(ctx, cancellerID, contract.Title, contract.ID, used, models.MaxStrikes, suspended)
 		}
