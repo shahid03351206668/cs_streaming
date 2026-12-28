@@ -32,6 +32,8 @@ type NumKey = Exclude<keyof typeof defaultSettings, "cancellation_rule_enabled">
 
 export default function SettingsPage() {
   const [settings, setSettings] = useState(defaultSettings);
+  // What the admin is typing, per field. Kept as text so a box can be emptied while editing.
+  const [draft, setDraft] = useState<Partial<Record<NumKey, string>>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const { toast } = useToast();
@@ -41,6 +43,7 @@ export default function SettingsPage() {
       .then((res) => {
         const data = res.data?.data ?? res.data;
         if (data) setSettings(data);
+        setDraft({});
       })
       .catch(() =>
         toast({ variant: "destructive", title: "Error", description: "Failed to load settings." })
@@ -55,6 +58,7 @@ export default function SettingsPage() {
       const res = await updateSystemSettings(settings);
       const updated = res.data?.data ?? res.data;
       if (updated) setSettings(updated);
+      setDraft({});
       toast({ title: "Saved", description: "System settings updated successfully." });
     } catch {
       toast({ variant: "destructive", title: "Error", description: "Failed to save settings." });
@@ -88,9 +92,17 @@ export default function SettingsPage() {
             type="number"
             min={0}
             step={isPound ? "0.01" : "0.01"}
-            value={settings[key]}
-            onChange={(e) =>
-              setSettings((s) => ({ ...s, [key]: Number(e.target.value) }))
+            value={draft[key] ?? String(settings[key])}
+            onChange={(e) => {
+              const text = e.target.value;
+              setDraft((d) => ({ ...d, [key]: text }));
+              setSettings((s) => ({ ...s, [key]: text === "" ? 0 : Number(text) }));
+            }}
+            onBlur={() =>
+              setDraft((d) => {
+                const { [key]: _drop, ...rest } = d;
+                return rest;
+              })
             }
             placeholder={isPound ? "0.00" : "0"}
             className={isPound ? "pl-7" : undefined}
@@ -183,7 +195,7 @@ export default function SettingsPage() {
             <CardHeader>
               <CardTitle className="text-base">Late Cancellation Rule</CardTitle>
               <CardDescription>
-                A client or freelancer who cancels an active contract close to the proposed start time
+                A client or freelancer who cancels a contract in progress close to the proposed start time
                 (or after it) gets a strike, and three strikes suspend the account. The client&apos;s
                 refund keeps the commission and app fee. When the client cancels late, the freelancer is
                 compensated with a share of the job amount. When this rule is off, cancelling is free:
