@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft, CheckCircle, Clock, User, FileText, Loader2,
-  Paperclip, Download, Image, File as FileIcon, Wallet, Users, MessageSquare, Check,
+  Paperclip, Download, Image, File as FileIcon, Wallet, Users, MessageSquare, Check, AlertTriangle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -133,15 +133,24 @@ const stepTime = (t: string) =>
 
 function ContractTimeline({ steps, cancelled }: { steps: TimelineStep[]; cancelled: boolean }) {
   if (steps.length === 0) return null;
-  const current = steps.findIndex((s) => !s.done); // the next thing waiting to happen
+  const raised = steps.some((s) => s.key === "dispute_raised" && s.done);
+  // The next thing waiting to happen. Once a dispute is open, that is the admin's decision.
+  const current = raised ? steps.findIndex((s) => s.key === "dispute_outcome" && !s.done) : steps.findIndex((s) => !s.done);
 
-  const when = (s: TimelineStep) =>
-    s.done ? (s.at ? stepTime(s.at) : "Time not recorded") : cancelled ? "Not reached" : "Waiting";
+  const when = (s: TimelineStep) => {
+    if (s.done) return s.at ? stepTime(s.at) : "Time not recorded";
+    if (s.key === "dispute_outcome") return "Awaiting admin decision";
+    return cancelled || raised ? "Not reached" : "Waiting";
+  };
 
   const circle = (s: TimelineStep, i: number) =>
     s.done ? (
-      <span className="flex h-9 w-9 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm">
-        <Check className="h-4 w-4" strokeWidth={3} />
+      <span
+        className={`flex h-9 w-9 items-center justify-center rounded-full text-white shadow-sm ${
+          s.key === "dispute_raised" ? "bg-rose-500" : "bg-emerald-600"
+        }`}
+      >
+        {s.key === "dispute_raised" ? <AlertTriangle className="h-4 w-4" /> : <Check className="h-4 w-4" strokeWidth={3} />}
       </span>
     ) : i === current && !cancelled ? (
       <span className="flex h-9 w-9 items-center justify-center rounded-full border-2 border-sky-500 bg-white">
@@ -167,7 +176,7 @@ function ContractTimeline({ steps, cancelled }: { steps: TimelineStep[]; cancell
             <li key={s.key} className="relative flex flex-col items-center text-center px-2">
               {i > 0 && (
                 <span
-                  className={`absolute top-[18px] right-1/2 h-0.5 w-full ${s.done ? "bg-emerald-500" : "bg-slate-200"}`}
+                  className={`absolute top-[18px] right-1/2 h-0.5 w-full ${s.done ? (s.key === "dispute_raised" ? "bg-rose-400" : "bg-emerald-500") : "bg-slate-200"}`}
                 />
               )}
               <span className="relative z-10">{circle(s, i)}</span>

@@ -209,7 +209,7 @@ func (h *Handler) AdminGetDispute(c *gin.Context) {
 		return
 	}
 
-	timeline, err := h.service.ContractTimeline(dispute.ContractID)
+	timeline, err := h.service.ContractTimeline(dispute.ContractID, dispute.ID)
 	if err != nil {
 		timeline = nil // the page still works without it
 	}

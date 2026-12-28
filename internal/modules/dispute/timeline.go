@@ -17,8 +17,9 @@ type TimelineStep struct {
 	Note  string     `json:"note"` // who did it, in a few words
 }
 
-// ContractTimeline lists the six stages of a contract with when each happened.
-func (s *Service) ContractTimeline(contractID string) ([]TimelineStep, error) {
+// ContractTimeline lists the six stages of a contract with when each happened, followed by the two
+// stages of the dispute being viewed: when it was raised and how it ended.
+func (s *Service) ContractTimeline(contractID, disputeID string) ([]TimelineStep, error) {
 	var c models.Contract
 	if err := s.db.Preload("Client").Preload("Freelancer").First(&c, "id = ?", contractID).Error; err != nil {
 		return nil, err
@@ -45,7 +46,7 @@ func (s *Service) ContractTimeline(contractID string) ([]TimelineStep, error) {
 		return &t
 	}
 
-	return []TimelineStep{
+	steps := []TimelineStep{
 		{Key: "job_offered", Label: "Job Offered", Done: true, At: ptr(job.CreatedAt), Note: "Posted by " + client},
 		{Key: "proposal_received", Label: "Proposal Received", Done: true, At: ptr(proposal.CreatedAt),
 			Note: fmt.Sprintf("%s bid £%.2f", freelancer, proposal.BidAmount)},
@@ -53,5 +54,26 @@ func (s *Service) ContractTimeline(contractID string) ([]TimelineStep, error) {
 		{Key: "completed_by_client", Label: "Completed By Client", Done: c.ClientCompleted, At: c.ClientCompletedAt, Note: client},
 		{Key: "completed_by_freelancer", Label: "Completed By Freelancer", Done: c.FreelancerCompleted, At: c.FreelancerCompletedAt, Note: freelancer},
 		{Key: "job_completed", Label: "Job Completed", Done: c.CompletedAt != nil, At: c.CompletedAt, Note: "Both sides confirmed"},
-	}, nil
+	}
+
+	var d models.Dispute
+	if disputeID == "" || s.db.Preload("FiledBy").Preload("ResolvedBy").First(&d, "id = ?", disputeID).Error != nil {
+		return steps, nil
+	}
+	filer := strings.TrimSpace(d.FiledBy.FirstName + " " + d.FiledBy.LastName)
+	raised := d.CreatedAt
+	steps = append(steps, TimelineStep{
+		Key: "dispute_raised", Label: "Dispute Raised", Done: true, At: &raised,
+		Note: fmt.Sprintf("%s (%s): %s", filer, d.FiledByRole, d.Reason),
+	})
+
+	outcome := TimelineStep{Key: "dispute_outcome", Label: "Dispute Resolved"}
+	if d.Status == models.DisputeStatusResolved {
+		outcome.Done, outcome.At = true, d.ResolvedAt
+		outcome.Note = decisionText(d.PayoutAction, d.Outcome)
+		if by := strings.TrimSpace(d.ResolvedBy.FirstName + " " + d.ResolvedBy.LastName); by != "" {
+			outcome.Note += " Decided by " + by + "."
+		}
+	}
+	return append(steps, outcome), nil
 }
