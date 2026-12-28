@@ -75,6 +75,8 @@ type plan struct {
 	refund   decimal.Decimal // returned to the client
 	kept     decimal.Decimal // kept by the platform
 	comp     decimal.Decimal // paid to the freelancer
+
+	compPercent decimal.Decimal // the compensation setting in force, for the audit note
 }
 
 func (s *Service) buildPlan(contract *models.Contract, userID string, now time.Time) (*plan, error) {
@@ -89,6 +91,7 @@ func (s *Service) buildPlan(contract *models.Contract, userID string, now time.T
 	}
 
 	r := s.loadRules()
+	p.compPercent = r.compensate
 	p.late = r.enabled && p.startsAt != nil && !now.Before(p.startsAt.Add(-r.window))
 
 	pay, err := s.payments.CancellationPayment(contract.ID)
@@ -343,21 +346,30 @@ func (s *Service) Cancel(contractID string, user models.User, reasonCode, reason
 }
 
 func (s *Service) auditCancel(contract *models.Contract, p *plan, userID, reasonCode, reasonText string, used int, suspended bool, compStatus string) {
-	detail := "Reason: " + strings.ReplaceAll(reasonCode, "_", " ") + "."
+	cur := func(d decimal.Decimal) string {
+		if strings.EqualFold(p.currency, "gbp") || p.currency == "" {
+			return "£" + d.StringFixed(2)
+		}
+		return strings.ToUpper(p.currency) + " " + d.StringFixed(2)
+	}
+	reason := strings.ReplaceAll(reasonCode, "_", " ")
+	detail := "Reason: " + strings.ToUpper(reason[:1]) + reason[1:] + "."
 	if p.late {
-		detail += " This was a late cancellation, so a strike was given."
+		detail += " Cancelled late, so the canceller received a strike."
 	} else {
-		detail += " Not a late cancellation."
+		detail += " Cancelled in time, so no strike."
 	}
 	if p.hasMoney {
-		detail += " Client refunded " + p.refund.StringFixed(2)
+		detail += " Client refunded " + cur(p.refund) + "."
 		if p.kept.IsPositive() {
-			detail += ", platform kept " + p.kept.StringFixed(2)
+			detail += " Platform kept " + cur(p.kept) + " in fees."
 		}
-		if p.comp.IsPositive() {
-			detail += ", freelancer compensation " + p.comp.StringFixed(2) + " (" + compStatus + ")"
+		switch {
+		case p.comp.IsPositive():
+			detail += " Freelancer compensation " + cur(p.comp) + " (" + compStatus + ")."
+		case p.late && p.role == "client":
+			detail += " No freelancer compensation, because the compensation setting is " + p.compPercent.String() + "%."
 		}
-		detail += "."
 	}
 	refund := p.refund
 	audit.Record(s.db, audit.Event{
