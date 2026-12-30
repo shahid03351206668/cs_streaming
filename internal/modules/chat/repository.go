@@ -13,6 +13,7 @@ import (
 type Repository interface {
 	CreateConversation(participants []string, jobID string) (*models.ChatConversation, error)
 	FindPrivateChat(userA, userB, jobID string) (*models.ChatConversation, error)
+	FindOrCreatePrivateChat(userA, userB, jobID string) (*models.ChatConversation, error)
 	GetUserConversations(userID string) ([]models.ChatConversation, error)
 	SaveMessage(msg *models.ChatMessage) error
 	GetHistory(conversationID string, limit, offset int) ([]models.ChatMessage, error)
@@ -182,22 +183,70 @@ func (r *chatRepository) CreateConversation(participants []string, jobID string)
 	return &chat, tx.Commit().Error
 }
 
-func (r *chatRepository) FindPrivateChat(userA, userB, jobID string) (*models.ChatConversation, error) {
+// findPrivateChat looks for the chat between two users about one job.
+// If older duplicates exist, it prefers the one that has messages, then the most recently active.
+func findPrivateChat(db *gorm.DB, userA, userB, jobID string) (*models.ChatConversation, error) {
 	var chat models.ChatConversation
 	query := `
 		SELECT c.* FROM chat_conversation c
-		JOIN chat_participants p1 ON c.id = p1.conversation_id
-		JOIN chat_participants p2 ON c.id = p2.conversation_id
-		WHERE p1.user_id = ? AND p2.user_id = ? AND c.is_group = false AND c.job_post_id = ?
+		JOIN chat_participants p1 ON c.id = p1.conversation_id AND p1.user_id = ?
+		JOIN chat_participants p2 ON c.id = p2.conversation_id AND p2.user_id = ?
+		WHERE c.job_post_id = ? AND c.deleted_at IS NULL
+		ORDER BY (c.last_message <> '') DESC, c.last_sent_at DESC, c.created_at ASC
 		LIMIT 1`
 
-	if err := r.db.Raw(query, userA, userB, jobID).Scan(&chat).Error; err != nil {
+	if err := db.Raw(query, userA, userB, jobID).Scan(&chat).Error; err != nil {
 		return nil, err
 	}
 	if chat.ID == "" {
 		return nil, gorm.ErrRecordNotFound
 	}
 	return &chat, nil
+}
+
+func (r *chatRepository) FindPrivateChat(userA, userB, jobID string) (*models.ChatConversation, error) {
+	return findPrivateChat(r.db, userA, userB, jobID)
+}
+
+// FindOrCreatePrivateChat returns the one chat for this pair of users and job, creating it only
+// if none exists. A database lock per pair+job stops two simultaneous requests creating two chats.
+func (r *chatRepository) FindOrCreatePrivateChat(userA, userB, jobID string) (*models.ChatConversation, error) {
+	a, b := userA, userB
+	if a > b {
+		a, b = b, a
+	}
+	var result *models.ChatConversation
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Exec("SELECT pg_advisory_xact_lock(hashtext(?))", a+"|"+b+"|"+jobID).Error; err != nil {
+			return err
+		}
+		existing, err := findPrivateChat(tx, userA, userB, jobID)
+		if err == nil {
+			result = existing
+			return nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+
+		chat := models.ChatConversation{LastSentAt: time.Now(), JobPostID: jobID}
+		if err := tx.Create(&chat).Error; err != nil {
+			return err
+		}
+		for _, uid := range []string{userA, userB} {
+			if err := tx.Create(&models.ChatParticipant{
+				ConversationID: chat.ID, UserID: uid, JoinedAt: time.Now(),
+			}).Error; err != nil {
+				return err
+			}
+		}
+		result = &chat
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
 }
 
 func (r *chatRepository) SearchConversations(userID, query string) ([]models.ChatConversation, error) {

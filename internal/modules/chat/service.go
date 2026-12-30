@@ -117,11 +117,7 @@ func (s *chatService) uploadToS3(file io.Reader, filename, mimeType string) (str
 }
 
 func (s *chatService) InitiateChat(userA, userB, jobID string) (*models.ChatConversation, error) {
-	existing, err := s.repo.FindPrivateChat(userA, userB, jobID)
-	if err == nil {
-		return existing, nil
-	}
-	return s.repo.CreateConversation([]string{userA, userB}, jobID)
+	return s.repo.FindOrCreatePrivateChat(userA, userB, jobID)
 }
 
 func (s *chatService) SendMessage(senderID, convID, content, msgType string, files []*multipart.FileHeader) (*models.ChatMessage, error) {
